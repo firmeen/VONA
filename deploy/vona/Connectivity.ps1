@@ -44,6 +44,14 @@ function Confirm-Policy {
         minio=@('app-network')
         ui=@('app-network')
     }
+    if ($cfg.services.asterisk) {
+        if (!$cfg.networks.'ari-link'.internal -or !$cfg.networks.'sip-lab'.internal -or
+            $cfg.services.api.environment.TELEPHONY_WS_TOKEN_ENFORCE -ne 'true') {
+            throw 'Invalid local PBX isolation.'
+        }
+        $nets.api += 'ari-link'
+        $nets.asterisk = @('ari-link','sip-lab')
+    }
     if (Compare-Object @($nets.Keys) @($cfg.services.PSObject.Properties.Name)) {
         throw 'Unexpected Compose services'
     }

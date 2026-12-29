@@ -12,7 +12,13 @@ Set-Location D:\Project\VONA
 
 Use [the local dashboard](http://localhost:3010/overview) and [agents](http://localhost:3010/workflow). API health is http://localhost:8000/api/v1/health. Only the loopback proxy publishes 3010, 8000 and 9000. Database, Redis and object data use the existing persistent Docker volumes. Use the local sign-in or registration form. The canvas can be explored offline. Hosted services and some managed features require separate authorization and connectivity.
 
-## Build and deploy
+## Phase 3B.2 local telephony
+
+Use [Telephony.ps1](TELEPHONY.md) for the active override. Run `build` and then `start` for changes to API code. Restart the PBX for bind-mounted Asterisk configuration changes. Run `test` from the same helper. Follow the [recovery procedure](TELEPHONY_SECURITY.md) before returning to the older profile.
+
+## Phase 3A build and deploy
+
+The following API activation commands apply only after returning to Phase 3A. The UI build is independent.
 
 ```powershell
 Set-Location D:\Project\VONA

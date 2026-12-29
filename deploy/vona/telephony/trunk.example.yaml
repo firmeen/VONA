@@ -1,0 +1,42 @@
+# Planning only. No runtime reads this file. Do not store secrets here.
+enabled: false
+provider: null
+sip:
+  server: null
+  port: null
+  domain: null
+  transport: null  # tls, tcp or udp, subject to carrier agreement
+  proxy: null
+  registration:
+    mode: null  # registration or ip
+    username: null
+    password_secret_reference: null
+    expiration_seconds: null
+    allowed_carrier_cidrs: []
+    static_source_ip: null
+  tls_verify_peer: true
+media:
+  codecs: [alaw, ulaw]
+  srtp: required
+  rtp_range: {start: null, end: null}
+  allowed_rtp_cidrs: []
+nat:
+  local_networks: []
+  external_signaling_address: null
+  external_media_address: null
+  symmetric_rtp: true
+limits:
+  simultaneous_calls: 0
+  max_duration_seconds: 0
+  spend_limit_thb: 0
+inbound:
+  enabled: false
+  did_e164: null
+  org_id: null
+  workflow_id: null
+  context: null
+outbound:
+  enabled: false
+  allowed_destinations: []
+  approved_caller_id_e164: null
+  context: null

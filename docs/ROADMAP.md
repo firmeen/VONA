@@ -5,7 +5,13 @@
 | 1 | Completed locally | Private installation, persistent storage and baseline checks |
 | 2 | In progress | Product identity, source builds, local validation and ownership. Remote publication pending approval |
 | 3A | Implemented locally | Restricted outbound provider connectivity. See [operations](CONNECTIVITY.md) |
-| 3B-3F | Planned | Local SIP, PSTN, Thai conversation and performance validation |
+| 3B.1 | Completed locally | Telephony infrastructure evaluation |
+| 3B.2 | Implemented locally | [Asterisk, SIP and synthetic bidirectional media](PHASE_3B2_VERIFICATION.md) |
+| 3B.3 | Planned | [Thai SIP trunk and authorized inbound PSTN trial](SIP_INTEGRATION.md) |
+| 3C | Planned | Natural Thai voice, pronunciation and interruption tests |
+| 3D | Planned | Consented outbound PSTN calls and caller ID validation |
+| 3E | Planned | Existing number forwarding and mobile integration |
+| 3F | Planned | Latency distributions, reliability, provider CDRs and cost per completed task |
 | UX | Planned | Test and redesign onboarding, navigation and mobile editing |
 | 4 | Planned | Native Thai review of pronunciation, prosody, repair, backchannels, accents and English switching |
 | 5 | Planned | Consented telephone benchmarks for latency, accuracy and interruption recovery |

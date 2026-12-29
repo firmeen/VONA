@@ -13,9 +13,12 @@ from api.logging_config import setup_logging
 setup_logging()
 import asyncio
 import json
+import os
+import re
 import signal
 import time
 import uuid
+from datetime import datetime
 from typing import Dict, Optional, Set
 from urllib.parse import urlparse
 from weakref import WeakValueDictionary
@@ -250,8 +253,7 @@ class ARIConnection:
         ws_scheme = "wss" if parsed.scheme == "https" else "ws"
         return (
             f"{ws_scheme}://{parsed.netloc}/ari/events"
-            f"?api_key={self.app_name}:{self.app_password}"
-            f"&app={self.stasis_app_name}"
+            f"?app={self.stasis_app_name}"
             f"&subscribeAll=true"
         )
 
@@ -364,6 +366,9 @@ class ARIConnection:
 
         async with websockets.connect(
             ws_url,
+            additional_headers={
+                "Authorization": aiohttp.BasicAuth(self.app_name, self.app_password).encode()
+            },
             ping_interval=self._ping_interval,
             ping_timeout=10,
             close_timeout=5,
@@ -519,12 +524,20 @@ class ARIConnection:
                 return
 
             app_args = event.get("args", [])
-            caller = channel.get("caller", {})
+            if os.getenv("VONA_LOCAL_ARI") and channel_state == "Ring":
+                probe = (channel.get("channelvars") or {}).get("VONA_PROBE") or ""
+                if re.fullmatch(r"[0-9a-f]{16}", probe):
+                    try:
+                        sent = datetime.fromisoformat(event["timestamp"]).timestamp()
+                        age = round((time.time() - sent) * 1000, 1)
+                    except (KeyError, ValueError, TypeError):
+                        age = None
+                    logger.info("VONA_LAB probe={} channel={} stasis_age_ms={}",
+                                probe, channel_id, age)
             logger.info(
                 f"[ARI org={self.organization_id}] StasisStart: "
                 f"channel={channel_id}, state={channel_state}, "
-                f"caller={caller.get('number', 'unknown')}, "
-                f"args={app_args}"
+                f"argument_count={len(app_args)}"
             )
 
             if channel_state == "Ring":
@@ -716,7 +729,7 @@ class ARIConnection:
                 if response.status not in (200, 201, 204):
                     logger.warning(
                         f"[ARI org={self.organization_id}] REST API error: "
-                        f"{method} {path} {kwargs} -> {response.status}: {response_text}"
+                        f"{method} {path} -> {response.status}"
                     )
                     return {}
                 if response_text:
@@ -1004,7 +1017,7 @@ class ARIConnection:
             logger.info(
                 f"[ARI org={self.organization_id}] Created inbound workflow run "
                 f"{workflow_run.id} for channel {channel_id} "
-                f"(caller={caller_number}, called={called_number})"
+                f"(config={self.telephony_configuration_id})"
             )
 
             # 4. Check quota after the run exists so hosted v2 can mint and
@@ -1100,11 +1113,15 @@ class ARIConnection:
             )
 
             # 3. Create the ext media channel with the id we just registered.
+            media_started = time.monotonic()
             created_id = await self._create_external_media(
                 workflow_id,
                 workflow_run_id,
                 channel_id=ext_channel_id,
             )
+            if os.getenv("VONA_LOCAL_ARI"):
+                logger.info("VONA_LAB run={} external_media_ms={} created={}",
+                            workflow_run_id, round(1000 * (time.monotonic() - media_started)), bool(created_id))
             if not created_id:
                 await self._pop_pending_bridge(ext_channel_id)
                 logger.error(
@@ -1690,6 +1707,19 @@ class ARIManager:
         configs = []
         for row in rows:
             credentials = row.credentials or {}
+            # This local-only manager must never take ownership of unrelated
+            # tenants' ARI subscriptions or credentials.
+            if route_path := os.getenv("VONA_LOCAL_ARI"):
+                with open(route_path, encoding="utf-8") as file:
+                    route = json.load(file)
+                if (
+                    row.id != route["config"]
+                    or row.organization_id != route["org"]
+                    or credentials.get("ari_endpoint") != "http://asterisk:8088"
+                    or credentials.get("stasis_app_name") != route["app"]
+                    or credentials.get("ws_client_name") != "vona_media"
+                ):
+                    continue
             ari_endpoint = credentials.get("ari_endpoint")
             app_name = credentials.get("app_name")
             app_password = credentials.get("app_password")

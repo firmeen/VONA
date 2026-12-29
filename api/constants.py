@@ -160,6 +160,11 @@ ENABLE_CALL_RECORDING_UPLOAD = (
 #   * secret set, enforce off -> tokens minted + verified; invalid ones only logged
 #   * secret set, enforce on  -> invalid/missing tokens rejected (WS close 4401)
 TELEPHONY_WS_TOKEN_SECRET = os.getenv("TELEPHONY_WS_TOKEN_SECRET") or None
+if os.getenv("VONA_LOCAL_ARI") and not TELEPHONY_WS_TOKEN_SECRET:
+    with open("/run/vona-lab/media.key", encoding="ascii") as key_file:
+        TELEPHONY_WS_TOKEN_SECRET = key_file.read().strip()
+    if not TELEPHONY_WS_TOKEN_SECRET:
+        raise RuntimeError("Missing lab media key")
 TELEPHONY_WS_TOKEN_ENFORCE = (
     os.getenv("TELEPHONY_WS_TOKEN_ENFORCE", "false").lower() == "true"
 )

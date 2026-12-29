@@ -1,4 +1,5 @@
 import asyncio
+import os
 from typing import Optional
 
 from fastapi import HTTPException
@@ -433,6 +434,15 @@ async def _run_pipeline_telephony_impl(
     if workflow_run.initial_context:
         telephony_configuration_id = workflow_run.initial_context.get(
             "telephony_configuration_id"
+        )
+
+    # The private SIP fixture runs after normal socket, tenant, definition and
+    # provider checks. Never fall through to a paid model in the lab.
+    if provider_name == "ari" and os.getenv("VONA_LOCAL_ARI"):
+        from api.services.pipecat.lab_media import serve
+
+        return await serve(
+            websocket, workflow_run, workflow, telephony_configuration_id, transport_kwargs
         )
 
     # Resolve effective org config here so the transport can tune its

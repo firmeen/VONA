@@ -7,3 +7,17 @@ The private origin is [firmeen/VONA](https://github.com/firmeen/VONA). Upstream 
 3. For a small upstream fix cherry-pick the reviewed commit with -x. For a release upgrade merge the reviewed tag in isolation. Resolve changes to licences, submodule pins, schema, managed services, configuration and brand surfaces explicitly.
 4. Test new migrations against a restored copy of the database and object storage. Match API base, UI lockfile, image pins and version. Run tests, build, verify the interface and prove recovery before changing the live profile.
 5. Review secrets and licensing before any publication. Publication requires the owner's approval. Never force-push to reconcile a branch.
+
+## Local VONA branches
+
+Keep one VONA source checkout at `D:\Project\VONA`. The existing Dograh Compose root and Dograh-Local operator directory remain in place. Use Git branches for source history. The first two checkpoints were separated from the combined working changes after testing. The runtime measurements apply to the combined Phase 3B.2 installation.
+
+| Branch | Scope |
+| --- | --- |
+| `feature/vona-rebranding` | Phase 2 identity, UI and local build |
+| `feature/vona-phase-3a` | Phase 2 plus controlled outbound connectivity |
+| `feature/vona-phase-3b2` | Phase 3A plus the Asterisk lab |
+
+Use `git log --oneline --decorate -3` to see the checkpoints. Compare with `git diff --stat feature/vona-phase-3a..feature/vona-phase-3b2`. Start the next phase from the latest branch with `git switch -c feature/vona-phase-3b3` once the worktree is clean.
+
+The running lab bind-mounts files from this checkout. Inspect earlier versions with `git show` or `git diff` while it runs. Before switching to an older branch, drain calls and follow the [deployment rollback guide](TELEPHONY_SECURITY.md). Switching branches alone cannot roll back images, the active operator manifest, credentials, databases or volumes. Keep those outside Git. The non-secret `deploy/vona/Dograh.ps1.template` tracks the matching operator script for each checkpoint. Review it against the installed script before any manual restoration.

@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import sys
 
 import loguru
@@ -51,6 +52,11 @@ class InterceptHandler(logging.Handler):
 def enrich_log_record(record):
     """Inject run context and conservatively classify every ERROR record."""
 
+    record["message"] = re.sub(
+        r"(?i)((?:token|api_key|app_password)=)[^&\s,)]+",
+        r"\1[redacted]",
+        record["message"],
+    )
     extra = record["extra"]
     extra["run_id"] = run_id_var.get()
 
