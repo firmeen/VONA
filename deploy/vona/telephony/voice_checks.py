@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+import re
 from urllib import request,error
 import websockets
 
@@ -23,6 +24,22 @@ def check_policy(client,headers):
     except error.HTTPError as exc:
         assert exc.code in (401,403)
     print("PASSED inbound-only endpoints, anonymous lab denial")
+
+
+def answer_indicators(prompt, caption):
+    # Report indicators only. Neither output transcripts nor caller audio are logged.
+    text=re.sub(r"[\s,]", "", caption.lower())
+    checks={
+        "intro":r"เอไอ|ai|ปัญญาประดิษฐ์",
+        "time":r"บ่ายสอง|14[:.]?00|14นาฬิกา|สิบสี่นาฬิกา",
+        "rate":r"3600|สามพันหกร้อย",
+        "change":r"5400|ห้าพันสี่ร้อย",
+        "english":r"noon|twelve|12",
+        "interrupt":r"จอดรถ|ที่จอด",
+    }
+    return dict(thai=bool(re.search("[ก-๙]",text)),
+                english=bool(re.search("[a-z]{4}",text)),
+                expected_phrase=bool(re.search(checks[prompt],text)))
 
 
 async def direct(api,live):
@@ -53,28 +70,73 @@ async def direct(api,live):
             print("PASSED synthetic preview only. PCM16 16000 Hz samples",samples)
         else:
             await send("start",voice=init["value"]["voices"][0])
-            questions=iter(["time","rate","change","english"])
+            questions=iter(["time","rate","change","english","breakfast"])
+            prompt="intro"
+            caption=""
+            active_turns=peak=0
+            probe_at=None
+            ready_for_question=True
+            async def ask(name):
+                nonlocal ready_for_question
+                ready_for_question=False
+                await send("question",id=name)
             received=turns=interruptions=0
             start=time.monotonic()
             while time.monotonic()-start<72:
                 frame=await asyncio.wait_for(ws.recv(),18)
                 if isinstance(frame,bytes):
+                    assert len(frame)%2==0 and frame
                     received+=len(frame)//2
+                    peak=max(peak,max(map(abs,memoryview(frame).cast("h"))))
+                    if prompt=="breakfast" and ready_for_question and peak>350:
+                        probe_at=time.monotonic()
+                        prompt="interrupt"
+                        caption=""
+                        peak=0
+                        await ask(prompt)
                     continue
                 event=json.loads(frame)
                 if event["kind"] in ("error","ended"):
                     raise RuntimeError("Live session ended early")
+                if event["kind"]=="caption":
+                    caption=(caption+event["value"])[-2000:]
+                if event["kind"]=="idle":
+                    ready_for_question=True
                 if event["kind"]=="flush":
                     interruptions+=1
+                    if probe_at:
+                        print("Synthetic command to flush event ms",round((time.monotonic()-probe_at)*1000,1))
+                        probe_at=None
+                    caption=""
+                    peak=0
                 if event["kind"]=="turn":
+                    if not peak:
+                        continue
                     turns+=1
-                    q=next(questions,None)
-                    if not q:
+                    active_turns+=int(peak>350)
+                    if prompt!="breakfast":
+                        print("Turn",prompt,"active PCM",peak>350,answer_indicators(prompt,caption))
+                    peak=0
+                    caption=""
+                    if prompt=="interrupt":
+                        if ready_for_question:
+                            break
+                        continue
+                    if not ready_for_question:
+                        while not ready_for_question:
+                            msg=await asyncio.wait_for(ws.recv(),4)
+                            if isinstance(msg,str):
+                                result=json.loads(msg)
+                                if result["kind"] in ("error","ended"):
+                                    raise RuntimeError("Caller audio failed")
+                                ready_for_question=result["kind"]=="idle"
+                    prompt=next(questions,None)
+                    if not prompt:
                         break
-                    await send("question",id=q)
+                    await ask(prompt)
             await send("stop")
             print("Native samples",received,"turn boundaries",turns,"interruptions",interruptions)
-            assert turns>=2 and received>2400
+            assert active_turns>=2 and received>2400
     async with websockets.connect("ws://localhost:8000/voice-lab/stream",
             origin="http://localhost:8000",proxy=None) as ws:
         await ws.send(ticket)

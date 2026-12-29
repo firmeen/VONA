@@ -40,7 +40,7 @@ function send(op,data={}){if(ws?.readyState===1)ws.send(JSON.stringify({op,...da
 function reset(){halt();$('secret').value='';for(const e of document.querySelectorAll('button, input'))e.disabled=true}
 function show(s){
  if(s.error){tell('Connection rejected. Check the field and active session.');return}
- $('conn').textContent=s.saved?(s.discovered?'Discovered · '+s.model:'Saved in memory · unverified'):'No key stored';
+ $('conn').textContent=s.saved?(s.discovered?'Discovered · '+s.model:'Saved in memory · unverified · '+s.model):'No key stored · '+s.model;
  $('start').disabled=live||s.armed!=='direct'||s.busy||s.stopped;
  $('mode').textContent='Microphone disabled · '+s.attempts+' / '+s.limit+' Live attempts · '+s.connected_s+' s connected';
  if(!live)tell(s.stopped?'Provider access paused. Review quota or permissions.':s.saved?(s.armed?'One '+s.armed+' session authorized.':s.discovered?'Ready. Use Voice.ps1 arm-direct, then Refresh.':'Saved locally. No provider test yet.'):'Private lab connected. Preview a synthetic prompt or save your replacement key.');

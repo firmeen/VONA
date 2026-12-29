@@ -5,7 +5,7 @@ description: Check target economics in baht while keeping actual invoices separa
 
 # Voice cost and margin scenarios
 
-No authenticated provider usage or billing record was available for this analysis. No carrier quote is assumed. All values below are planning estimates. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-live-1) lists Live 1 paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. Cached text and audio input rates are USD 0.0375 and 0.15. Confirm actual pricing and billing details before launch.
+No inference usage or billing record was available for this analysis. No carrier quote is assumed. All values below are planning estimates. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-live) lists Gemini 4 Live paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. The lab marks estimates with reported cached tokens as unknown for this model pending billing reconciliation. Confirm actual pricing and billing details before launch.
 
 ## Assumptions
 

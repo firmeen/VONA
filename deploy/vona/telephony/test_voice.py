@@ -42,6 +42,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(v.reason(401),"authentication")
         self.assertEqual(v.reason(404),"unsupported_model")
 
+    def test_project_discovery(self):
+        methods={"gemini-live-1":[], "gemini-4-live":["bidiGenerateContent"],
+                 "gemini-3.5-flash-lite":["generateContent","countTokens"]}
+        self.assertEqual(v.MODEL,"gemini-4-live")
+        self.assertTrue(v.supports_live(methods))
+        self.assertEqual(v.setup("Aoede")["setup"]["model"],"models/"+v.MODEL)
+        for missing in ([],None,"bidiGenerateContent",["generateContent"]):
+            self.assertFalse(v.supports_live({v.MODEL:missing}))
+        self.assertFalse(v.supports_live({}))
+        with patch.object(v,"MODEL","gemini-live-1"):
+            self.assertFalse(v.supports_live(methods))
+
     def test_limits(self):
         key=secrets.token_hex(24)
         v.set_key(key)

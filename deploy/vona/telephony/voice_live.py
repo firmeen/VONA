@@ -18,6 +18,7 @@ FIXTURES = json.loads((BASE/"fixtures.json").read_text(encoding="utf-8"))
 ROOT = Path("/run/vona-lab")
 HOST = "generativelanguage.googleapis.com"
 MODEL = CONFIG["model"]
+CANDIDATES = ("gemini-live-1", "gemini-4-live", "gemini-3.5-flash-lite")
 CAP = 5
 TIMEOUT = 90
 FX = 34.0
@@ -65,7 +66,8 @@ def usage(raw):
     if (counts.get("promptTokenCount", -1) == counts.get("in_audio",0)+counts.get("in_text",0)
             and counts.get("responseTokenCount",-1) == counts.get("out_audio",0)+counts.get("out_text",0)
             and counts.get("cachedContentTokenCount",0) == counts.get("cache_audio",0)+counts.get("cache_text",0)
-            and not counts.get("toolUsePromptTokenCount",0)):
+            and not counts.get("toolUsePromptTokenCount",0)
+            and not (MODEL == "gemini-4-live" and counts.get("cachedContentTokenCount",0))):
         usd = (counts.get("in_text",0)*.75 + counts.get("in_audio",0)*3
                + (counts.get("out_text",0)+counts.get("thoughtsTokenCount",0))*4.5
                + counts.get("out_audio",0)*12
@@ -139,11 +141,17 @@ async def discover():
                     break
         if token or key != _KEY:
             return {"error":"incomplete_discovery"}
-        _DISCOVERED="bidiGenerateContent" in found.get(MODEL,[])
+        _DISCOVERED=supports_live(found)
         return {**status(),"pages":len(pages),"models":len(found),
-                "methods":{m:found.get(m) for m in (MODEL,"gemini-4-live","gemini-3.5-flash-lite")}}
+                "methods":{m:found.get(m) for m in CANDIDATES}}
     except Exception:
         return {"error":"discovery_unavailable"}
+
+
+def supports_live(found):
+    # Require explicit discovery evidence even if a model is listed in public docs.
+    methods = found.get(MODEL)
+    return MODEL in CANDIDATES[:2] and isinstance(methods, list) and "bidiGenerateContent" in methods
 
 
 def arm(path):
@@ -186,7 +194,7 @@ class GeminiSession:
         self.voice=voice
         self.path=path
         self.frames=asyncio.Queue(24)
-        self.stats=dict(kind="end",path=path,run=run,usage=[],responses=[],interruptions=[],
+        self.stats=dict(kind="end",model=MODEL,voice=voice,path=path,run=run,usage=[],responses=[],interruptions=[],
                         sent_samples=0,generated_samples=0,tool_calls=0,error=None)
         self.started=None
         self.connected=None
