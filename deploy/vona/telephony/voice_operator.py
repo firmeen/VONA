@@ -116,16 +116,26 @@ def main(action):
     if session["user"]["organization_id"] != route["org"]:
         sys.exit("Organization mismatch")
     headers["Authorization"] = "Bearer "+session["token"]
-    if action in ("test-policy","test-direct","test-live"):
+    if action in ("test-policy","test-direct","test-live","test-kore"):
         import asyncio
         from voice_checks import check_policy, direct
         if action=="test-policy":
             check_policy(client,headers)
         else:
-            asyncio.run(direct(api,action=="test-live"))
+            asyncio.run(direct(api,action in ("test-live","test-kore"),"Kore" if action=="test-kore" else None))
     elif action == "prepare":
         prepare()
-    elif action == "open":
+    elif action in ("open","listen"):
+        if action=="listen":
+            state=api("voice-lab/command/status",{})
+            if not state.get("saved") or not state.get("discovered"):
+                sys.exit("Open the lab first, save a Free Tier key and run discover.")
+            if state["busy"] or state["armed"] or state["stopped"] or state["attempts"]>=state["limit"]:
+                sys.exit("No new permit available. Check Voice.ps1 status.")
+            permit=api("voice-lab/command/arm-direct",{})
+            if permit.get("armed")!="direct":
+                sys.exit("Live access denied. Check Voice.ps1 status.")
+            print("One synthetic session ready for 180 seconds. Select a voice and click Start live.")
         launch = api("voice-lab/command/launch",{})
         if not webbrowser.open("http://localhost:8000/voice-lab#"+launch["ticket"]):
             sys.exit("Cannot open default browser")

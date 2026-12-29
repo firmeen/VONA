@@ -5,9 +5,37 @@ description: Check target economics in baht while keeping actual invoices separa
 
 # Voice cost and margin scenarios
 
-No inference usage or billing record was available for this analysis. No carrier quote is assumed. All values below are planning estimates. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-live) lists Gemini 4 Live paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. The lab marks estimates with reported cached tokens as unknown for this model pending billing reconciliation. Confirm actual pricing and billing details before launch.
+Four real synthetic sessions returned usage events. No billing record or carrier quote was available. Financial amounts are scenarios. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-live) lists Gemini 4 Live paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. The lab marks estimates with reported cached tokens as unknown for this model pending billing reconciliation. Confirm actual pricing and billing details before launch.
 
-## Assumptions
+## Measured usage and equivalent cost
+
+The trial collected 18 [usage events](https://ai.google.dev/api/live#LiveUsageMetadata) during four successful sessions. The table sums per-generation events, including repeated prompt context. Counts are not unique input tokens. No tools were called. No explicit cache discount was used. See [how turn costs compound](https://ai.google.dev/gemini-api/docs/live-api/best-practices#session-context-window).
+
+| Session | Connected s | Prompt | Response | Thoughts | Total | Estimated AI THB/min at text vs audio residual rates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Aoede direct | 48.806 | 23548 | 2100 | 439 | 26087 | 1.7411 / 3.6609 |
+| Kore direct | 45.746 | 23340 | 2045 | 444 | 25829 | 1.8320 / 3.8509 |
+| SIP 95 | 12.597 | 4690 | 533 | 91 | 5314 | 1.3219 / 2.9627 |
+| SIP 96 | 14.241 | 4688 | 494 | 56 | 5238 | 1.1222 / 2.5302 |
+| All | 121.390 | 56266 | 5172 | 1030 | 62468 | 1.6592 / 3.5274 |
+
+The retained modality breakdown identifies 11,378 text inputs, 6,962 audio inputs and 1,728 audio outputs. It does not account for 37,926 prompt tokens or 3,444 response tokens. No complete text-output split is available. The adapter retains selected fields and may omit other modalities or repeated entries. Do not interpret the missing breakdown as zero or assign it to a specific modality. Future work should aggregate repeated fields and reconcile numeric metadata with AI Studio without collecting audio.
+
+The lab still displays unknown for incomplete per-event charges. For sensitivity only, the operator prices identified tokens at published rates and thoughts as text output. The two scenarios price all unclassified prompt and response tokens as text, then all as audio. At THB 34/USD, total equivalent AI cost is THB 3.3569 or 7.1365. These are illustrative scenarios, not bounds on an invoice. The small sample has high session initialization overhead, different speech duty cycles and no sustained conversation. No Thai trunk, phone charge, actual billing receipt or verified commercial margin exists.
+
+### Decision at THB 4 per minute
+
+Use connected provider time as the denominator. Add hypothetical carrier and infrastructure at 0.75 and 0.20 THB/min. The AI budget is 0.65 THB/min to keep 60% margin.
+
+| Mix | AI THB/min | Direct THB/min | Profit THB/min | Margin |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 1.7851 / 3.7528 | 2.7351 / 4.7028 | 1.2649 / −0.7028 | 31.62% / −17.57% |
+| SIP | 1.2159 / 2.7332 | 2.1659 / 3.6832 | 1.8341 / 0.3168 | 45.85% / 7.92% |
+| Combined | 1.6592 / 3.5274 | 2.6092 / 4.4774 | 1.3908 / −0.4774 | 34.77% / −11.93% |
+
+Under the SIP text-residual scenario only 0.3841 THB/min remains for all non-AI costs at target margin. Under the audio-residual scenario AI exceeds the entire 1.60 budget. Do not quote a fixed 60% margin based on the linear model below. Reconcile actual billable modalities, call lengths, carrier rounding and context costs first. Re-run `Voice.ps1 cost` after any additional tests. The output separates measured event scenarios from the original planning model.
+
+## Original planning assumptions
 
 Use THB 34/USD, one audio input minute and 0.4 generated audio minutes per minute connected, 1,000 text input tokens and 100 text output or reasoning tokens per minute. Google publishes approximate audio rates of USD 0.005/input minute and 0.018/output minute. In a linear case before extra history the AI estimate is `34 × (0.005 + 0.4 × 0.018 + 0.00075 + 0.00045) = 0.4556` THB/min. The illustrative carrier and infrastructure assumptions are THB 0.75 and 0.20/min. No vendor has offered those prices. Exclude tax, customer acquisition, fixed support, minimum billable increments, failed calls and idle capacity. Include each in a commercial forecast.
 

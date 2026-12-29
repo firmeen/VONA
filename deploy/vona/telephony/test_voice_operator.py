@@ -1,0 +1,56 @@
+"""Run on the operator host. No network, credential reads or browser launch."""
+import json
+import unittest
+from collections import Counter
+from pathlib import Path
+from unittest.mock import patch
+
+from analysis_voice import price_scenarios
+from voice_checks import answer_indicators
+
+# Substitute both operator JSON documents before importing the CLI.
+with patch.object(Path, "read_text", return_value=json.dumps(
+        dict(org=3, workflow=5, config=2, email="", password=""))):
+    import voice_operator as op
+
+
+class OperatorTests(unittest.TestCase):
+    def test_pricing(self):
+        u = Counter(promptTokenCount=100, responseTokenCount=40, in_text=50,
+                    in_audio=50, out_audio=40, thoughtsTokenCount=10, totalTokenCount=150)
+        x, y, low, high = price_scenarios(u, 34)
+        self.assertEqual((x, y, low), (0, 0, high))
+        self.assertAlmostEqual(low, 712.5 * 34 / 1e6)
+        del u["in_audio"]
+        x, y, low, high = price_scenarios(u, 34)
+        self.assertEqual((x, y), (50, 0))
+        self.assertLess(low, high)
+        for key in ("cachedContentTokenCount", "toolUsePromptTokenCount", "totalTokenCount"):
+            self.assertIsNone(price_scenarios(u + Counter({key: 1}), 34))
+
+    def test_indicators(self):
+        self.assertTrue(answer_indicators("time", "บ่ายสองโมงค่ะ")["expected_phrase"])
+        self.assertTrue(answer_indicators("rate", "3,600 บาท")["expected_phrase"])
+        self.assertFalse(answer_indicators("change", "3,600 บาท")["expected_phrase"])
+        self.assertTrue(answer_indicators("change", "ห้าพันสี่ร้อย")["expected_phrase"])
+
+    def test_listen(self):
+        state = dict(saved=True, discovered=True, busy=False, stopped=False,
+                     limit=5, attempts=4, armed=None)
+        def fake_api(path, data):
+            return {"login": dict(user=dict(organization_id=3), token=""),
+                    "status": state, "arm-direct": dict(armed="direct"),
+                    "launch": dict(ticket="stub")}[path.split("/")[-1]]
+        with patch.object(op, "api", fake_api), patch.object(
+                op.webbrowser, "open", return_value=True) as launch:
+            op.main("listen")
+            launch.assert_called_once_with("http://localhost:8000/voice-lab#stub")
+            for flag, value in [("attempts", 5), ("busy", True), ("armed", "sip"),
+                                ("saved", False), ("discovered", False), ("stopped", True)]:
+                with patch.dict(state, {flag: value}), self.assertRaises(SystemExit):
+                    op.main("listen")
+            self.assertEqual(launch.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

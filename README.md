@@ -48,7 +48,7 @@ The [VONA SIP lab](docs/TELEPHONY.md) lets you call extension 2000 from Docker. 
 
 ### Thai Voice Lab
 
-[Phase 3B.3](docs/AI_INTEGRATION.md) adds a dedicated inbound lab on extension 2001. You can preview synthetic Thai callers, run an offline SIP announcement or explicitly authorize a limited Gemini Live test. The microphone and public telephone routes are disabled. See [measured results](docs/PHASE_3B3_VERIFICATION.md) and [cost assumptions](docs/AI_COST_ANALYSIS.md).
+[Phase 3B.3](docs/AI_INTEGRATION.md) adds a dedicated inbound lab on extension 2001. You can preview synthetic Thai callers, run an offline SIP announcement or explicitly authorize a limited Gemini Live test. The microphone and public telephone routes are disabled. See [measured results](docs/PHASE_3B3_VERIFICATION.md) and [usage and cost scenarios](docs/AI_COST_ANALYSIS.md).
 
 ## Acknowledgements
 

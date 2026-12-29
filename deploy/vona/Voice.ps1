@@ -1,6 +1,6 @@
 [CmdletBinding()]
-param([ValidateSet('build','prepare','start','rollback','open','status','report','forget','discover',
-    'arm-direct','test-sip','live-sip','test-direct','test-policy','test-live','latency','cost','health','regression')]
+param([ValidateSet('build','prepare','start','rollback','open','listen','status','report','forget','discover',
+    'arm-direct','test-sip','live-sip','test-direct','test-policy','test-live','test-kore','latency','cost','health','regression')]
     [string]$Action='status')
 $ErrorActionPreference='Stop'
 $src="$PSScriptRoot\telephony"

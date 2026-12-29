@@ -28,19 +28,29 @@ The operator uses only the dedicated local organization 3, ARI configuration 2, 
 3. Wait for **Saved in memory · unverified**. During assisted setup, reply **Done. Continue.** before authenticated tests. Do not send the key.
 4. Use `Voice.ps1 forget` to discard the in-memory reference when idle. Rotate the key at Google if exposure is suspected. Rebuilds and API restarts require re-entry.
 
+## Listen to a synthetic conversation
+
+With the verified in-memory credential still active and at least one remaining attempt, run this from the repository root.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\deploy\vona\Voice.ps1 listen
+```
+
+The explicit listen action grants a three-minute single-use direct permit and opens the private browser. No session starts until you select a voice and click **Start live**. Use headphones, wait for the greeting and click the Thai check-in, Deluxe two-night, correction to three nights and English check-out prompts in order. During a breakfast answer choose the parking interruption. To check honesty ask about Friday availability. Expect no promise of a vacant room. Click **End** before 87 seconds. Only synthetic prompts are available. If audio is silent, check browser output and operating system device settings. Do not retry after a quota or permission error. Check status first. A stale permit expires without using a session. No limit reset is provided.
+
 ## Test paths
 
 Use `.\deploy\vona\Voice.ps1` followed by an action. The lab has no automatic cloud fallback. A permit opens a single session and expires unused after three minutes.
 
 | Action | Operation |
 | --- | --- |
-| `status`, `report` | Current readiness and numeric usage events only. |
+| `status`, `report` | Readiness and sanitized per-session usage events. |
 | `test-policy`, `test-direct` | Reject outbound requests with no real destination. Check authenticated direct PCM preview and replay rejection without Google. |
 | `test-sip` | Dial 2001 internally with Windows synthetic speech. Return the local announcement and verify ARI cleanup and run counters. Do not run while a live permit is active. |
 | `regression` | Recheck 2000, SIP authentication, echo, playback, networks and unauthenticated Phase 3A gateway probes. |
 | `discover` | After confirmation only, list models from all pages using the replacement key. Missing capability or incomplete results keep Live locked. |
 | `arm-direct` | After approval and successful discovery, click Refresh, select a preset and click Start live. Use Thai caller prompts, including a correction during an answer. End stops playback and closes the provider socket. Before Start, prompts preview local audio. |
-| `test-live` | Automated direct session using the fixed question, calculation, correction, English and attempted interruption set. Only signal levels, timings and phrase checks are reported. A match does not establish full factual correctness. Consumes one attempt. |
+| `test-live`, `test-kore` | Automated Aoede or Kore session using the fixed question, calculation, correction, English and attempted interruption set. Only signal levels, timings and phrase checks are reported. A match does not establish full factual correctness. Consumes one attempt. |
 | `live-sip` | Authorize a single 2001 session with a fixed synthetic caller. Inspect report for provider activity. RTP energy alone cannot validate the answer. |
 | `latency`, `cost` | Read calibration distributions or print adjustable assumptions. |
 | `build`, `prepare`, `start`, `rollback` | Build the API layer, prepare a 3B.2 installation, activate the new profile, or restore the preceding profile. |
@@ -68,7 +78,7 @@ Gemini controls speech endpointing and interruption. On an interrupted event the
 
 The existing registry lists `gemini-4-live`, `gemini-3.8-live` and `gemini-3.1-flash-live-preview`. The installed Pipecat parser branches on a numeric major version. It cannot identify `gemini-live-1` by that rule. The isolated adapter uses Google's documented [v1beta BidiGenerateContent WebSocket](https://ai.google.dev/api/live) through the Phase 3A allowlist. No global registry or dependency upgrade. The API image contains google-genai 3.9.0, websockets 17.4, aiohttp 3.14.5 and pipecat-resampler 0.2.0. See [Pipecat's native service](https://docs.pipecat.ai/server/services/s2s/gemini-live) for the standard pathway.
 
-[Gemini 4 Live](https://ai.google.dev/gemini-api/docs/models/gemini-4-live) is the lab selection. The authenticated VONA project returned 75 unique models over two pages. It advertised `bidiGenerateContent` for `gemini-4-live`. It listed `gemini-live-1` without generation methods despite [public Bidi support](https://ai.google.dev/gemini-api/docs/models/gemini-live-1). Require the explicit capability on the selected model before arming a session. No automatic switch or paid fallback. [Capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities#supported-languages) list Thai. Aoede and Kore are preset candidates pending actual model acceptance and human evaluation. Accent, warmth, rhythm and empathy are prompt guidance. `gemini-3.5-flash-lite` is a text candidate in the same Developer API project, never invoked by this profile. Recheck [model retirement](https://ai.google.dev/gemini-api/docs/deprecations) before changing models.
+[Gemini 4 Live](https://ai.google.dev/gemini-api/docs/models/gemini-4-live) is the lab selection. The authenticated VONA project returned 75 unique models over two pages. It advertised `bidiGenerateContent` for `gemini-4-live`. It listed `gemini-live-1` without generation methods despite [public Bidi support](https://ai.google.dev/gemini-api/docs/models/gemini-live-1). Require the explicit capability on the selected model before arming a session. No automatic switch or paid fallback. [Capabilities](https://ai.google.dev/gemini-api/docs/live-api/capabilities#supported-languages) list Thai. Both Aoede and Kore returned actual native audio in the synthetic lab. Human evaluation is pending. Accent, warmth, rhythm and empathy are prompt guidance. `gemini-3.5-flash-lite` is a text candidate in the same Developer API project, never invoked by this profile. Recheck [model retirement](https://ai.google.dev/gemini-api/docs/deprecations) before changing models.
 
 Google lists [Thailand](https://ai.google.dev/gemini-api/docs/available-regions) and publishes [standard limits](https://ai.google.dev/gemini-api/docs/rate-limits) of 65,000 TPM for Gemini 4 Live on Free Tier. Its [specific rate table](https://ai.google.dev/gemini-api/docs/rate-limits#gemini-4-live) marks RPM and RPD as not set. Do not infer unlimited capacity or a project-specific concurrency entitlement. Actual project quotas can differ. Check [AI Studio limits](https://aistudio.google.com/rate-limit) and confirm eligibility before inference. Uncompressed audio-only Bidi sessions have a [15-minute provider limit](https://ai.google.dev/gemini-api/docs/live-session). This lab reserves one of five total attempts and 90 seconds before each connection, one at a time, at most 450 reserved seconds, even across API restarts. Each socket has a shorter internal deadline, no automatic retries and no paid provider. The project tier cannot be proved by models.list. Honor any lower dashboard quota.
 

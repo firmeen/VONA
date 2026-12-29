@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import statistics
+from collections import Counter
 from pathlib import Path
 
 lab=Path(__file__).resolve().parents[4]/"Dograh-Local/telephony"
@@ -33,11 +34,74 @@ def latency():
         done=[r for r in events if r["kind"]=="end" and r["path"]==path]
         for key in ("connect_ms","ready_ms","first_input_ms","first_generated_ms","first_dispatched_ms"):
             summary(path+" "+key,[r[key] for r in done if key in r])
-        summary(path+" turn proxy",[turn["from_last_active_input_ms"] for r in done for turn in r["responses"]])
+        turns=[turn["from_last_active_input_ms"] for r in done for turn in r["responses"]]
+        # Retain all events in the raw summary. A packet immediately before a
+        # provider cancellation can be stale audio overlapping a new question.
+        filtered=[t["from_last_active_input_ms"] for r in done for t in r["responses"]
+                  if not any(0 <= i["at_ms"]-t["at_ms"] <= 500 for i in r["interruptions"])]
+        summary(path+" raw packet proxy",turns)
+        summary(path+" proxy excluding 500ms before flush",filtered)
         summary(path+" flush dispatch",[item["flush_dispatch_ms"] for r in done for item in r["interruptions"]])
 
 
+def price_scenarios(u,fx):
+    """Price unmatched tokens two ways. No claim that either is invoice-accurate."""
+    prompt=u["promptTokenCount"]
+    response=u["responseTokenCount"]
+    thought=u["thoughtsTokenCount"]
+    x=prompt-u["in_audio"]-u["in_text"]
+    y=response-u["out_audio"]-u["out_text"]
+    if (min(x,y)<0 or not u["totalTokenCount"] or u["cachedContentTokenCount"]
+            or u["toolUsePromptTokenCount"] or prompt+response+thought!=u["totalTokenCount"]):
+        return None
+    known=u["in_text"]*.75+u["in_audio"]*3+u["out_audio"]*12+(u["out_text"]+thought)*4.5
+    return x,y,(known+x*.75+y*4.5)*fx/1e6,(known+x*3+y*12)*fx/1e6
+
+
+def observed(fx,phone,infra):
+    ledger=lab/"usage-3b3.jsonl"
+    if not ledger.exists():
+        return
+    print("Usage events, summed per turn. Residual tokens priced as text vs audio. No invoice.")
+    combined=Counter()
+    groups={}
+    duration=0
+    complete=True
+    def display(label,u,seconds):
+        print(label,"seconds",round(seconds,3),dict(u))
+        price=price_scenarios(u,fx)
+        if not seconds or not price:
+            print("Cost unknown")
+            return False
+        x,y,a,b=price
+        print("Unattributed prompt/response",x,y,"THB/session or group",round(a,4),round(b,4))
+        rates=[c*60/seconds for c in (a,b)]
+        print("THB per connected min",*(round(r,4) for r in rates),
+              "margin incl assumed phone and infra %",*(round(100*(4-r-phone-infra)/4,2) for r in rates))
+        return True
+    for line in ledger.read_text().splitlines():
+        event=json.loads(line)
+        if event["kind"]!="end":
+            continue
+        counts=Counter()
+        for usage in event["usage"]:
+            counts.update(usage["tokens"])
+        seconds=event.get("connected_s",0)
+        label=f'{event["path"]} {event.get("voice")} run={event.get("run")}'
+        complete=display(label,counts,seconds) and complete
+        totals=groups.setdefault(event["path"],[Counter(),0])
+        totals[0].update(counts)
+        totals[1]+=seconds
+        combined.update(counts)
+        duration+=seconds
+    if complete and duration:
+        for path,(counts,seconds) in groups.items():
+            display("Combined "+path,counts,seconds)
+        display("All observed",combined,duration)
+
+
 def economics(fx,phone,infra):
+    observed(fx,phone,infra)
     # Google published per-minute approximations, no prior-turn rebilling here.
     ai=fx*(.005+.018*.4+1000*.75/1e6+100*4.5/1e6)
     unit=ai+phone+infra

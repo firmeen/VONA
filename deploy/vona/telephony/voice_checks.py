@@ -42,7 +42,7 @@ def answer_indicators(prompt, caption):
                 expected_phrase=bool(re.search(checks[prompt],text)))
 
 
-async def direct(api,live):
+async def direct(api,live,voice=None):
     if live:
         state=api("voice-lab/command/arm-direct",{})
         if state.get("armed")!="direct":
@@ -69,7 +69,10 @@ async def direct(api,live):
             assert samples>=8000
             print("PASSED synthetic preview only. PCM16 16000 Hz samples",samples)
         else:
-            await send("start",voice=init["value"]["voices"][0])
+            selected=voice or init["value"]["voices"][0]
+            assert selected in init["value"]["voices"]
+            print("Requested preset",selected)
+            await send("start",voice=selected)
             questions=iter(["time","rate","change","english","breakfast"])
             prompt="intro"
             caption=""
@@ -80,14 +83,17 @@ async def direct(api,live):
                 nonlocal ready_for_question
                 ready_for_question=False
                 await send("question",id=name)
-            received=turns=interruptions=0
+            received=turns=interruptions=clipped=energy=0
             start=time.monotonic()
             while time.monotonic()-start<72:
                 frame=await asyncio.wait_for(ws.recv(),18)
                 if isinstance(frame,bytes):
                     assert len(frame)%2==0 and frame
                     received+=len(frame)//2
-                    peak=max(peak,max(map(abs,memoryview(frame).cast("h"))))
+                    samples=memoryview(frame).cast("h")
+                    peak=max(peak,max(map(abs,samples)))
+                    clipped+=sum(abs(x)>=32760 for x in samples)
+                    energy+=sum(x*x for x in samples)
                     if prompt=="breakfast" and ready_for_question and peak>350:
                         probe_at=time.monotonic()
                         prompt="interrupt"
@@ -136,6 +142,8 @@ async def direct(api,live):
                     await ask(prompt)
             await send("stop")
             print("Native samples",received,"turn boundaries",turns,"interruptions",interruptions)
+            if received:
+                print("Near-full-scale samples",clipped,"RMS PCM16",round((energy/received)**.5,1))
             assert active_turns>=2 and received>2400
     async with websockets.connect("ws://localhost:8000/voice-lab/stream",
             origin="http://localhost:8000",proxy=None) as ws:
