@@ -1,0 +1,16 @@
+# Registry digests resolved on 2026-12-28. Refresh deliberately as a set.
+services:
+  api:
+    image: localhost/vona-api:1.55.0
+    pull_policy: never
+  ui:
+    image: localhost/vona-ui:1.55.0
+    pull_policy: never
+  postgres:
+    image: pgvector/pgvector@sha256:0a878d7e36210c23fc5a08d526a399a0c27726ac33e739e3dbfc78f5dea106ba
+  redis:
+    image: redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+  minio:
+    image: ghcr.io/dograh-hq/minio@sha256:aa0a8b9f55b0ca5ec938eaced3849b52a18b96c36f26b0abf8fc6d3defad28db
+  loopback:
+    image: nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8

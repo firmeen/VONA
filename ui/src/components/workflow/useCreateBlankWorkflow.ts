@@ -15,8 +15,8 @@ const BLANK_WORKFLOW_DEFINITION = {
             type: "startCall",
             position: { x: 175, y: 60 },
             data: {
-                greeting: "Hey There! How can I help you today?",
-                prompt: "# Goal\nYou are a helpful agent who is handing a conversation over voice with a human. This is a voice conversation, so transcripts can be error prone.\n\n## Rules\n- Language: UK English but does not have to be correct english\n- Keep responses short and 2-3 sentences max\n- If you have to repeat something that you said in your previous two turns, then rephrase a bit while keeping the same meaning. Never repeat the exact same words as in your previous 2 responses.\n\n## Speech Handling\n- There could be multiple transcription errors. \n- Accept variations: yes/yeah/yep/aye, no/nah/nope\n- If user says \"sorry?\" or \"pardon me\" or \"can you repeat\"  or \"what?\", they might not have heard you- so just repeat what you just said.\n\n### Flow\nStart by saying \"Hi\". Be polite and courteous. ",
+                greeting: "สวัสดีค่ะ ฉันเป็นผู้ช่วย AI วันนี้ให้ช่วยอะไรดีคะ",
+                prompt: "ตอบเป็นภาษาไทยอย่างเป็นธรรมชาติ ใช้ภาษาอังกฤษเมื่อผู้โทรต้องการ สนทนาสั้น ๆ ทีละประเด็น หากฟังไม่ชัดให้ถามซ้ำ ทวนชื่อ ตัวเลข และวันเวลาเมื่อจำเป็น ใช้เฉพาะข้อมูลที่ตรวจสอบได้ หากไม่มีข้อมูลให้แจ้งตามตรง ขอคำยืนยันก่อนดำเนินการที่ได้รับอนุญาต ห้ามอ้างว่าทำรายการสำเร็จหากยังไม่ได้รับผลยืนยัน",
                 name: "start call",
                 allow_interrupt: true,
                 invalid: false,

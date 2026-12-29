@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanConfiguration, cleanSettings, compatibleConnections, configurationForMode, configurationMode, fieldForModel, resetDependentFields, selectionForConnection } from "./configuration";
+import { cleanConfiguration, cleanSettings, compatibleConnections, configurationForMode, configurationMode, emptyConfiguration, fieldForModel, resetDependentFields, selectionForConnection } from "./configuration";
 import type { ConfigurationSpec, ModelConnectionCatalog, ProviderConnection } from "./types";
 
 const connection = (uuid: string, provider: string): ProviderConnection => ({ uuid, provider, name: uuid, connection_settings: {}, configured_credentials: ["api_key"], revision: 1, is_active: true });
@@ -15,6 +15,23 @@ const catalog: ModelConnectionCatalog = { services: { llm: {
 const base: ConfigurationSpec = { version: 3, mode: "pipeline", llm: { provider_connection_uuid: "openai-primary", settings: { model: "gpt-4.1", temperature: 0.2 } }, stt: { provider_connection_uuid: "stt", settings: { model: "transcriber" } }, tts: { provider_connection_uuid: "tts", settings: { voice: "Alice" } }, embeddings: { provider_connection_uuid: "embedding", settings: {} } };
 
 describe("model connection editor settings", () => {
+    it("only applies the Thai workspace preferences when the catalog offers them", () => {
+        const model = "gemini-3.5-flash-lite";
+        const registry: ModelConnectionCatalog = { services: {
+            llm: { ...catalog.services.llm, google: { credential_fields: {}, connection_fields: {}, settings_schema: {
+                properties: { model: { default: "gemini-3.5-flash", enum: ["gemini-3.5-flash", model] } },
+            } } },
+            realtime: { google: { credential_fields: {}, connection_fields: {}, settings_schema: {
+                properties: { language: { default: "en", enum: ["en", "th"] }, model: { default: "gemini-3.8-live" } },
+            } } },
+        } };
+        const fresh = emptyConfiguration(registry, connections, "realtime");
+        expect(fresh.llm.settings.model).toBe(model);
+        expect(fresh.realtime?.settings).toMatchObject({ language: "th", model: "gemini-3.8-live" });
+        expect(emptyConfiguration(catalog, connections).llm.settings.model).toBe("gemini-3.5-flash");
+        expect(emptyConfiguration(catalog, connections.slice(0, 2)).llm.provider_connection_uuid).toBe("openai-primary");
+        expect(configurationForMode("realtime", base, registry, connections).llm).toEqual(base.llm);
+    });
     it.each(["openai", "google"])("reuses a %s account with role-specific model defaults", provider => {
         const account = connection("shared-account", provider);
         const realtimeModel = provider === "openai" ? "gpt-realtime-2" : "gemini-3.8-live";

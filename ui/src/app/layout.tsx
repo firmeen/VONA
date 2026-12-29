@@ -2,10 +2,8 @@ import "./globals.css";
 
 import { GoogleTagManager } from "@next/third-parties/google";
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 
-import ChatwootWidget from "@/components/ChatwootWidget";
 import { EventBanner } from "@/components/EventBanner";
 import AppLayout from "@/components/layout/AppLayout";
 import MetaPixel from "@/components/MetaPixel";
@@ -15,6 +13,7 @@ import { SentryErrorBoundary } from "@/components/SentryErrorBoundary";
 import SpinLoader from "@/components/SpinLoader";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
+import { brand } from "@/config/brand";
 import { AccessProvider } from "@/context/AccessContext";
 import { AppConfigProvider } from "@/context/AppConfigContext";
 import { DograhAccountProvider } from "@/context/DograhAccountContext";
@@ -24,19 +23,14 @@ import { TelephonyConfigWarningsProvider } from "@/context/TelephonyConfigWarnin
 import { AuthProvider } from "@/lib/auth";
 
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "Dograh",
-  description: "Open Source Voice Assistant Workflow Builder",
+  title: { default: brand.product, template: `%s · ${brand.name}` },
+  applicationName: brand.product,
+  description: brand.description,
+  icons: { icon: brand.assets.favicon, apple: brand.assets.icon },
+  openGraph: { title: brand.product, description: brand.description, images: [brand.assets.preview] },
+  twitter: { card: "summary_large_image", title: brand.product, images: [brand.assets.preview] },
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({
@@ -47,12 +41,10 @@ export default function RootLayout({
   const gtmId = process.env.NEXT_PUBLIC_GTM_ID?.trim();
   const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
   const reoClientId = process.env.NEXT_PUBLIC_REO_CLIENT_ID?.trim();
-  // Dograh Cloud only. Self-hosted/OSS installs leave this blank and never
-  // render the event bar — same gating shape as the Meta Pixel above.
-  const showEventBanner = process.env.NEXT_PUBLIC_EVENT_BANNER?.trim() === "1";
+  const showEventBanner = brand.integrations.promotions && process.env.NEXT_PUBLIC_EVENT_BANNER?.trim() === "1";
 
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang={brand.defaults.uiLanguage} className="dark" suppressHydrationWarning>
       <head>
         {/* Inline script to prevent flash of light theme - runs before React hydrates.
             Dark is the locked default: only an explicit stored 'light' opts out. */}
@@ -77,7 +69,7 @@ export default function RootLayout({
       </head>
       <body
         suppressHydrationWarning
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        className="font-sans antialiased">
         {gtmId ? <GoogleTagManager gtmId={gtmId} /> : null}
         {metaPixelId ? <MetaPixel pixelId={metaPixelId} /> : null}
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
@@ -100,7 +92,6 @@ export default function RootLayout({
                             {children}
                           </AppLayout>
                           <Toaster />
-                          <ChatwootWidget />
                         </DograhAccountProvider>
                       </OnboardingProvider>
                     </TelephonyConfigWarningsProvider>

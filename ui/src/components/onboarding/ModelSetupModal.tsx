@@ -62,11 +62,11 @@ export function ModelSetupModal({ open, reconnect, onConnected, onDone, onCancel
                     <div>
                         <div className="flex items-center gap-2">
                             <h3 id="model-setup-dograh" className="font-medium">{reconnect ? 'Reconnect Dograh models' : 'Dograh models'}</h3>
-                            <Badge variant="secondary">Recommended</Badge>
+                            <Badge variant="secondary">External provider</Badge>
                         </div>
                         <p className="mt-1 text-sm text-muted-foreground">{reconnect
                             ? "Dograh no longer accepts this installation's key. Reconnect to keep using Dograh models and the agent builder."
-                            : 'Use Dograh hosted AI Models. Dograh provides complementary signup credits.'}</p>
+                            : 'Connect an external Dograh account for managed models and the conversational builder.'}</p>
                     </div>
                     <DograhAccountConnectFlow
                         onPendingChange={setPending}

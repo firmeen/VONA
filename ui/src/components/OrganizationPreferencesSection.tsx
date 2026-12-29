@@ -15,13 +15,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { brand } from "@/config/brand";
 import { useUserConfig } from "@/context/UserConfigContext";
 import { detailFromError } from "@/lib/apiError";
 import { useAuth } from "@/lib/auth";
 
 const emptyPreferences: OrganizationPreferences = {
   test_phone_number: "",
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  timezone: brand.defaults.timeZone,
   external_pbx_integrations_enabled: false,
   disposition_mapping_enabled: false,
   disposition_mapping: {},
@@ -284,7 +285,7 @@ export function OrganizationPreferencesSection() {
             </Label>
             <p className="text-xs text-muted-foreground">
               Report call outcomes using your own disposition codes instead of
-              Dograh&apos;s. Applies to webhooks, run filters, reports, and
+              the built-in codes. Applies to webhooks, run filters, reports, and
               external PBX write-backs. Configuration is preserved when this is
               disabled.
             </p>

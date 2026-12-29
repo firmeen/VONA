@@ -1,88 +1,33 @@
-"use client";
+import { ArrowUpRight, AudioLines, Boxes, Phone } from "lucide-react";
+import Link from "next/link";
 
-import Link from 'next/link';
+import { PageLayout } from "@/components/layout/PageLayout";
+import { brand } from "@/config/brand";
 
-import { GitHubStarBadge } from '@/components/layout/GitHubStarBadge';
-import { PageLayout } from '@/components/layout/PageLayout';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useAuth } from '@/lib/auth';
+import { AgentExamples } from "./AgentExamples";
+
+const links = [
+    { title: "Voice agents", body: "Build a call flow or open an existing agent.", href: "/workflow", icon: AudioLines },
+    { title: "Models", body: "Choose the language, transcription and voice services for your agents.", href: "/model-configurations", icon: Boxes },
+    { title: "Telephony", body: "Connect a carrier and assign phone numbers to call flows.", href: "/telephony-configurations", icon: Phone },
+];
 
 export default function OverviewPage() {
-    const { user, provider } = useAuth();
-    const isOSSMode = provider !== 'stack';
-
     return (
-        <PageLayout
-            title={isOSSMode ? "Welcome to Dograh" : `Welcome${user?.displayName ? `, ${user.displayName.split(' ')[0]}` : ''}!`}
-            description={isOSSMode ? "Open source alternative to Vapi. Help us support the project by giving us a star on GitHub." : "Get started with building voice AI workflows"}
-            actions={isOSSMode && <GitHubStarBadge label="Star us on GitHub" showCount source="overview_page" />}>
-            {/* Quick Actions */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Create and Manage your Voice Agents</CardTitle>
-                        <CardDescription>
-                            Build powerful AI Voice Agents with our visual editor
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button asChild>
-                            <Link href="/workflow">
-                                Go to Agents
-                            </Link>
-                        </Button>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Configure Services</CardTitle>
-                        <CardDescription>
-                            Set up your AI services like LLM, TTS, and STT providers
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button asChild variant="outline">
-                            <Link href="/model-configurations">
-                                Configure Models
-                            </Link>
-                        </Button>
-                    </CardContent>
-                </Card>
+        <PageLayout title={`Welcome to ${brand.name}`} description={brand.tagline}>
+            <div className="grid gap-4 md:grid-cols-3">
+                {links.map(({ title, body, href, icon: Icon }) => (
+                    <Link key={href} href={href} className="group rounded-2xl border bg-card p-6 transition-colors hover:border-ring focus-visible:ring-2 focus-visible:ring-ring">
+                        <div className="flex items-center justify-between">
+                            <Icon aria-hidden className="size-6 text-primary" />
+                            <ArrowUpRight aria-hidden className="size-5 text-muted-foreground group-hover:text-primary" />
+                        </div>
+                        <h2 className="mt-8 text-lg font-semibold">{title}</h2>
+                        <p className="mt-2 text-sm leading-6 text-muted-foreground">{body}</p>
+                    </Link>
+                ))}
             </div>
-
-            {/* Resources Section */}
-            <Card>
-                <CardHeader>
-                    <CardTitle>Resources</CardTitle>
-                    <CardDescription>
-                        Get help and learn more about Dograh
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="flex flex-wrap gap-4">
-                        <Button asChild variant="outline">
-                            <a
-                                href="https://docs.dograh.com"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Documentation
-                            </a>
-                        </Button>
-                        <Button asChild variant="outline">
-                            <a
-                                href="https://github.com/dograh-hq/dograh/issues"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Report an Issue
-                            </a>
-                        </Button>
-                    </div>
-                </CardContent>
-            </Card>
+            <AgentExamples />
         </PageLayout>
     );
 }

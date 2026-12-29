@@ -1,85 +1,26 @@
-// Shared dark two-column auth shell, used by BOTH the Stack Auth handler
-// (/handler/[...stack], cloud) and the local/OSS auth pages (/auth/login,
-// /auth/signup). LEFT: a centered card that wraps the auth form (`children`).
-// RIGHT (lg+ only): a brand/value panel with the Dograh logo, proof points, and
-// a Bland-style enterprise CTA block at the bottom (passed in as `enterpriseSlot`).
-// Mobile collapses to the single card column. The form column scrolls and stays
-// centered so tall (sign-up) forms never clip on short viewports. Palette is the
-// app's blacks/greys with one warm CTA accent.
-
 import type { ReactNode } from "react";
 
 import { BrandLogo } from "@/components/BrandLogo";
+import { brand } from "@/config/brand";
 
-const HIGHLIGHTS = [
-  "Speech-to-speech",
-  "MCP-native",
-  "BYOK - any model",
-];
-
-export function AuthShell({
-  children,
-  enterpriseSlot,
-}: {
-  children: ReactNode;
-  enterpriseSlot?: ReactNode;
-}) {
+export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-screen w-full bg-background lg:grid-cols-[55%_45%]">
-      {/* Form column (LEFT) — scrolls and stays centered so tall forms never
-          clip. Carries the giant faded "dograh" imprint along its bottom. */}
-      <main className="auth-imprint flex min-h-screen flex-col overflow-y-auto">
-        <div className="flex min-h-full items-center justify-center p-6 sm:p-10">
-          <div className="w-full max-w-md space-y-6 rounded-2xl border border-border/60 bg-card p-6 shadow-lg sm:p-8">
-            {/* Mobile-only wordmark (brand panel is hidden) */}
-            <div className="lg:hidden">
-              <BrandLogo className="h-7" />
-            </div>
-            {children}
-          </div>
+    <div className="grid min-h-svh bg-background lg:grid-cols-2">
+      <main className="flex flex-col justify-center px-6 py-12 sm:px-12">
+        <div className="mx-auto w-full max-w-sm space-y-7">
+          <BrandLogo className="mb-10 h-9" />
+          {children}
         </div>
       </main>
-
-      {/* Brand / value panel (RIGHT) — hidden on mobile */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden border-l border-border/60 bg-zinc-950 p-10 lg:flex xl:p-14">
-        {/* Ambient depth: soft radial glow behind the content */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-24 top-1/3 size-[28rem] rounded-full opacity-20 blur-3xl"
-          style={{ background: "radial-gradient(circle, var(--cta), transparent 70%)" }}
-        />
-
-        <div className="relative">
-          <BrandLogo inverse className="h-8" />
+      <aside className="relative m-4 ml-0 hidden flex-col justify-between overflow-hidden rounded-3xl border border-white/10 bg-[#14171F] p-12 text-slate-50 lg:flex xl:p-16">
+        <p className="text-xs font-medium tracking-[0.18em] text-[#B6B3FF] uppercase">AI voice agent platform</p>
+        <div className="relative -mx-16" aria-hidden>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={brand.assets.artwork} alt="" className="w-full" />
         </div>
-
-        <div className="relative max-w-md space-y-5">
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight text-zinc-50 xl:text-4xl">
-            The open-source voice AI platform.
-          </h1>
-          <ul className="flex flex-wrap gap-2">
-            {HIGHLIGHTS.map((point) => (
-              <li
-                key={point}
-                className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-zinc-300"
-              >
-                {point}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* Enterprise CTA block (Bland-style) — bottom margin lifts it off the
-            viewport edge while justify-between keeps the column layout */}
-        <div className="relative mb-12 max-w-md space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-5 xl:mb-16">
-          <h2 className="text-sm font-semibold text-zinc-100">
-            Need on-prem, data residency &amp; a data perimeter?
-          </h2>
-          <p className="text-sm text-zinc-400">
-            We deploy Dograh inside your environment for regulated and
-            high-scale teams.
-          </p>
-          {enterpriseSlot}
+        <div>
+          <p className="max-w-md text-5xl font-semibold leading-[1.08] tracking-tight xl:text-6xl">{brand.tagline}</p>
+          <p className="mt-5 max-w-sm text-base leading-7 text-slate-300">Design your agent’s conversations, connect a phone line and review calls in one workspace.</p>
         </div>
       </aside>
     </div>

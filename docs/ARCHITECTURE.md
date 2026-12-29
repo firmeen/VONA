@@ -1,0 +1,9 @@
+# Local architecture
+
+The existing Windows Compose project is dograh-local. Only nginx publishes ports to 127.0.0.1. The UI uses the internal API name api:8000. PostgreSQL with pgvector persists relational and vector data, Redis supports queues, MinIO stores objects. The API image also starts the ARQ worker. The production-mode Next.js standalone server runs in its own container. Internal ports are not browser URLs.
+
+The VONA API layer copies api/app.py over the matching community runtime, retaining the release entrypoint, Pipecat, dependencies and migrations. Extend its copy list explicitly for future API edits. The web image compiles ui/src with the community edition and lockfile. Never overlay enterprise modules without a separate entitlement.
+
+## Provider compatibility
+
+New selections prefer an active eligible Google connection in manual mode, with [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite) and Thai realtime language only when the catalog allows the values. Existing choices take precedence. The [Gemini Live 1](https://ai.google.dev/gemini-api/docs/models/gemini-live-1) model is not registered in the pinned release. Keep the registry default. Before adding it, check the SDK, streaming adapter and catalog in a separate branch and test interruption, tool calls and Thai audio. Model availability in a particular account has not been tested.

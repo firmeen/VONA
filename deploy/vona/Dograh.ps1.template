@@ -1,0 +1,124 @@
+[CmdletBinding()]
+param(
+    [Parameter(Position=0)]
+    [ValidateSet('start','stop','restart','health','logs','resources','verify')]
+    [string]$Action = 'health',
+    [ValidateSet('api','ui','postgres','redis','minio','loopback')]
+    [string]$Service,
+    [ValidateRange(1,5000)][int]$Tail=60,
+    [switch]$Follow
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\Dograh')).Path
+$compose = @('compose','-p','dograh-local','--env-file',"$root\.env",
+    '-f',"$root\docker-compose.yaml",'-f',"$PSScriptRoot\private.yaml")
+$lock = Join-Path $PSScriptRoot 'images.yaml'
+if (Test-Path -LiteralPath $lock) { $compose += @('-f',$lock) }
+$services = @('postgres','redis','minio','api','ui','loopback')
+function Invoke-DograhCompose {
+    & docker @compose @args
+    if ($LASTEXITCODE -ne 0) { throw "Docker Compose failed ($LASTEXITCODE)." }
+}
+function Confirm-DograhLocal {
+    $cfg = (Invoke-DograhCompose config --format json | Out-String) | ConvertFrom-Json
+    if ((Compare-Object $services $cfg.services.PSObject.Properties.Name) -or
+        !$cfg.networks.'app-network'.internal -or
+        $cfg.services.api.environment.MPS_API_URL -ne 'http://127.0.0.1:1') {
+        throw 'Unexpected profile, network or managed service. Check private.yaml and COMPOSE_PROFILES.'
+    }
+    foreach ($s in $services) {
+        foreach ($port in $cfg.services.$s.ports) {
+            if ($port.host_ip -ne '127.0.0.1' -or $s -ne 'loopback') {
+                throw "Unexpected port binding for $s."
+            }
+        }
+    }
+}
+function Start-DograhStack {
+    Confirm-DograhLocal
+    Invoke-DograhCompose up -d --wait --wait-timeout 480 --no-build --pull missing @services
+    Write-Host 'Open http://localhost:3010'
+}
+Push-Location $root
+try {
+    if ($Action -in 'start','restart') {
+        $ready = $false
+        try {
+            & docker info --format '{{.ServerVersion}}' *> $null
+            $ready = $LASTEXITCODE -eq 0
+        } catch { $ready = $false }
+        if (!$ready) {
+            & docker desktop start
+            if ($LASTEXITCODE -ne 0) { throw 'Start Docker Desktop and wait for Linux containers.' }
+        }
+    }
+    switch ($Action) {
+        'start' { Start-DograhStack }
+        'stop' { Invoke-DograhCompose stop -t 45 @services }
+        'restart' {
+            Confirm-DograhLocal
+            Invoke-DograhCompose stop -t 45 @services
+            Start-DograhStack
+        }
+        'verify' {
+            Confirm-DograhLocal
+            Invoke-DograhCompose exec -T api alembic -c api/alembic.ini heads
+            Invoke-DograhCompose exec -T api alembic -c api/alembic.ini current
+            Invoke-DograhCompose exec -T postgres psql -U postgres -At -c "SELECT current_database(),current_setting('server_version'),pg_database_size(current_database()); SELECT extname,extversion FROM pg_extension;"
+            @'
+import io, os, sys, uuid, redis
+from importlib import metadata
+from minio import Minio
+print('Python',sys.version.split()[0])
+for package in ('fastapi','uvicorn','sqlalchemy','alembic','asyncpg','arq','redis','minio','pipecat-ai'):
+    try: print(package,metadata.version(package))
+    except metadata.PackageNotFoundError: print(package,'version unavailable')
+env=os.environ
+assert env['ENABLE_TELEMETRY']=='false'
+assert env['FASTAPI_WORKERS']=='1'
+assert env['ENABLE_ARI_MANAGER']==env['ENABLE_CAMPAIGN_ORCHESTRATOR']=='false'
+assert env['MPS_API_URL']=='http://127.0.0.1:1'
+r=redis.Redis.from_url(env['REDIS_URL'])
+assert r.ping()
+print('Redis authenticated, ARQ status',r.get('arq:queue:health-check'))
+client=Minio(env['MINIO_ENDPOINT'],access_key=env['MINIO_ACCESS_KEY'],secret_key=env['MINIO_SECRET_KEY'],secure=False)
+bucket=env['MINIO_BUCKET']
+print('MinIO bucket',bucket,client.bucket_exists(bucket))
+if not client.bucket_exists(bucket):
+    client.make_bucket(bucket)
+key='local-check/'+uuid.uuid4().hex
+data=b'local connectivity probe'
+client.put_object(bucket,key,io.BytesIO(data),len(data))
+try:
+    response=client.get_object(bucket,key)
+    try: assert response.read()==data
+    finally: response.close(); response.release_conn()
+    print('MinIO authenticated write/read OK')
+finally: client.remove_object(bucket,key)
+'@ | & docker @compose exec -T api python -
+            if ($LASTEXITCODE -ne 0) { throw 'Integration check failed.' }
+        }
+        'health' {
+            Confirm-DograhLocal
+            Invoke-DograhCompose ps -a
+            foreach ($endpoint in 'http://localhost:8000/api/v1/health','http://localhost:3010/','http://localhost:9000/minio/health/live') {
+                $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri $endpoint
+                Write-Host "$endpoint $($r.StatusCode)"
+            }
+            Invoke-DograhCompose exec -T postgres pg_isready -U postgres
+            Invoke-DograhCompose exec -T api python -c "import os,redis,time; print('Redis PING',redis.Redis.from_url(os.environ['REDIS_URL']).ping()); age=time.time()-os.stat('/tmp/dograh-arq-worker.heartbeat').st_mtime; print('Worker heartbeat age (s)',round(age)); assert age < 120"
+        }
+        'logs' {
+            $options = @('logs','--tail',"$Tail")
+            if ($Follow) { $options += '--follow' }
+            if ($Service) { $options += $Service }
+            Invoke-DograhCompose @options
+        }
+        'resources' {
+            $ids = @(Invoke-DograhCompose ps -q)
+            if ($ids.Count) { & docker stats --no-stream @ids }
+            Invoke-DograhCompose images
+            Get-PSDrive -Name C,D | Format-Table Name,Free
+        }
+    }
+} finally { Pop-Location }

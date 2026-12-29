@@ -1,3 +1,5 @@
+import { brand } from "@/config/brand";
+
 import type { ConfigurationEditorMode, ConfigurationSpec, FallbackPolicy, FieldSchema, ModelConnectionCatalog, ProviderCatalogEntry, ProviderConnection, ServiceRole, ServiceSelection } from "./types";
 import { ROLES } from "./types";
 
@@ -113,8 +115,20 @@ export function emptyConfiguration(catalog: ModelConnectionCatalog, connections:
     if (selectedMode === "dograh") return dograhConfiguration(catalog, dograh);
     const result: ConfigurationSpec = { version: 3, mode: selectedMode === "realtime" ? "realtime" : "pipeline", llm: { provider_connection_uuid: "", settings: {} }, embeddings: null };
     for (const role of selectedMode === "realtime" ? ["llm", "realtime"] as const : ["llm", "stt", "tts"] as const) {
-        const connection = compatibleConnections(catalog, connections, role)[0];
-        result[role] = connection ? selectionForConnection(catalog, role, connection) : { provider_connection_uuid: "", settings: {} };
+        const options = compatibleConnections(catalog, connections, role);
+        const preferred = role === "llm" || role === "realtime" ? brand.defaults[role].provider : undefined;
+        const connection = options.find(item => item.is_active && item.provider === preferred) ?? options[0];
+        const selection: ServiceSelection = connection ? selectionForConnection(catalog, role, connection) : { provider_connection_uuid: "", settings: {} };
+        if (connection && connection.provider === preferred) {
+            const fields = catalog.services[role]?.[connection.provider]?.settings_schema.properties;
+            const key = role === "llm" ? "model" : "language";
+            const value = role === "llm" ? brand.defaults.llm.model : brand.defaults.realtime.language;
+            const field = fields?.[key];
+            if (field?.enum?.includes(value) || field?.anyOf?.some(option => option.enum?.includes(value))) {
+                selection.settings = { ...selection.settings, [key]: value };
+            }
+        }
+        result[role] = selection;
     }
     return result;
 }

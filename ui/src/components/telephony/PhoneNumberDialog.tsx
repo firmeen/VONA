@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { brand } from "@/config/brand";
 import { detailFromError } from "@/lib/apiError";
 import { useAuth } from "@/lib/auth";
 
@@ -98,7 +99,7 @@ export function PhoneNumberDialog({
   useEffect(() => {
     if (!open) return;
     setAddress(existing?.address ?? "");
-    setCountryCode(existing?.country_code ?? "");
+    setCountryCode(existing ? existing.country_code ?? "" : brand.defaults.country);
     setLabel(existing?.label ?? "");
     setIsActive(existing?.is_active ?? true);
     setIsDefaultCallerId(existing?.is_default_caller_id ?? false);
@@ -308,7 +309,7 @@ export function PhoneNumberDialog({
               <p className="text-xs text-muted-foreground">
                 {trunks.length > 1
                   ? "Calls from this number leave on this trunk. Pick the one whose carrier authorised the number — carriers reject a caller ID they do not own."
-                  : "Calls from this number leave on this trunk. With a single trunk Dograh falls back to it anyway."}
+                  : "Calls from this number leave on this trunk. With a single trunk the platform falls back to it anyway."}
               </p>
             </div>
           )}
