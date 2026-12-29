@@ -38,7 +38,7 @@ flowchart LR
   Voice -. when enabled .-> Services[Speech, models and telephony]
 ```
 
-The TypeScript interface is in `ui/`, Python services are in `api/`, local image definitions are in `deploy/vona/` and product notes are in `docs/`. The provider registry includes Google models. Carrier options include Twilio and SIP, subject to credentials and routing. Public inbound routing remains disabled. Keep calls, recording and external processing disabled until authorization, consent and privacy controls are verified.
+The TypeScript interface is in `ui/`, Python services are in `api/`, local image definitions are in `deploy/vona/` and product notes are in `docs/`. The provider registry includes Google models. Carrier options include Twilio and SIP, subject to credentials and routing. [Phase 3A](docs/CONNECTIVITY.md) permits selected provider TLS endpoints from the API and worker only. Public inbound routing remains disabled. Keep calls, recording and external processing disabled until authorization, consent and privacy controls are verified.
 
 See [Architecture](docs/ARCHITECTURE.md), [Branding](docs/BRANDING.md) and [Upstream maintenance](docs/UPSTREAM_SYNC.md).
 

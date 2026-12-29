@@ -5,6 +5,7 @@ Twilio implementation of the TelephonyProvider interface.
 import asyncio
 import json
 import re
+import socket
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import aiohttp
@@ -507,11 +508,14 @@ class TwilioProvider(TelephonyProvider):
         """Verify PSTN ownership through Twilio's IncomingPhoneNumbers list."""
         normalized = normalize_telephony_address(address)
         if normalized.address_type != "pstn":
+            # SIP addresses retain their separate handling. An invalid E.164
+            # input must never silently become a SIP extension.
+            if normalized.canonical.startswith("+"):
+                raise ValueError("Unsupported phone number. Use an E.164 number or a SIP URI.")
             return ProviderSyncResult(ok=True)
         if not (self.account_sid and self.auth_token):
             raise ProviderPhoneNumberLookupError(
-                "Twilio account SID and auth token are required to validate "
-                "phone-number ownership"
+                "Twilio authentication requires both an account SID and an auth token."
             )
 
         try:
@@ -519,9 +523,17 @@ class TwilioProvider(TelephonyProvider):
         except ProviderPhoneNumberLookupError:
             # Already carries the provider's status; re-wrapping would drop it.
             raise
+        except (socket.gaierror, aiohttp.ClientConnectorDNSError) as e:
+            raise ProviderPhoneNumberLookupError(
+                "DNS failure resolving api.twilio.com. Check the provider network."
+            ) from e
+        except (aiohttp.ClientConnectionError, OSError, TimeoutError) as e:
+            raise ProviderPhoneNumberLookupError(
+                "Twilio connection failed or timed out. Check the TLS gateway and its DNS logs."
+            ) from e
         except Exception as e:
             raise ProviderPhoneNumberLookupError(
-                f"Twilio phone-number lookup failed: {e}"
+                "Twilio API lookup failed. No ownership decision was made."
             ) from e
 
         if sid:
@@ -529,9 +541,8 @@ class TwilioProvider(TelephonyProvider):
         return ProviderSyncResult(
             ok=False,
             message=(
-                f"Phone number {normalized.canonical} is not owned by this "
-                f"Twilio account ({self.account_sid}). Add it in the Twilio "
-                "console first."
+                "This number is not owned by the connected Twilio account. "
+                "Use an incoming number on this account. A verified caller ID alone is insufficient."
             ),
         )
 
@@ -539,20 +550,38 @@ class TwilioProvider(TelephonyProvider):
         """Return the Twilio SID of the IncomingPhoneNumber matching ``e164``."""
         endpoint = f"{self.base_url}/IncomingPhoneNumbers.json"
         params = {"PhoneNumber": e164}
-        async with aiohttp.ClientSession() as session:
+        timeout = aiohttp.ClientTimeout(total=18, connect=12)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
             auth = aiohttp.BasicAuth(self.account_sid, self.auth_token)
-            async with session.get(endpoint, params=params, auth=auth) as response:
+            async with session.get(
+                endpoint, params=params, auth=auth, allow_redirects=False
+            ) as response:
                 if response.status != 200:
-                    body = await response.text()
+                    if response.status in (401, 403):
+                        reason = "Authentication or permission denied. Check the Twilio account and token."
+                    elif response.status == 429:
+                        reason = "Rate limit reached. Retry later."
+                    else:
+                        reason = "Provider request failed. Ownership could not be verified."
                     raise ProviderPhoneNumberLookupError(
-                        f"Twilio API {response.status}: {body}",
+                        f"Twilio API {response.status}: {reason}",
                         status_code=response.status,
                     )
                 data = await response.json()
-        numbers = data.get("incoming_phone_numbers") or []
+        numbers = data.get("incoming_phone_numbers") if isinstance(data, dict) else None
+        if not isinstance(numbers, list):
+            raise ProviderPhoneNumberLookupError("Unexpected Twilio API response.")
         for number in numbers:
-            if number.get("phone_number") == e164:
-                return number.get("sid")
+            if not isinstance(number, dict) or not number.get("phone_number"):
+                raise ProviderPhoneNumberLookupError("Incomplete Twilio API response.")
+            if number["phone_number"] == e164:
+                if not number.get("sid"):
+                    raise ProviderPhoneNumberLookupError("Missing incoming number SID from Twilio API.")
+                if (number.get("capabilities") or {}).get("voice") is False:
+                    raise ProviderPhoneNumberLookupError(
+                        "Unsupported number type. This Twilio number does not support voice calls."
+                    )
+                return number["sid"]
         return None
 
     async def start_inbound_stream(

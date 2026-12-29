@@ -1,0 +1,7 @@
+api.twilio.com
+generativelanguage.googleapis.com
+api.openai.com
+api.deepgram.com
+api.elevenlabs.io
+api.anthropic.com
+api.cartesia.ai

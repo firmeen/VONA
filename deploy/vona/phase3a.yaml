@@ -1,0 +1,70 @@
+# Registry digests resolved on 2026-12-28. Refresh deliberately as a set.
+services:
+  api:
+    image: localhost/vona-api:1.55.0-3a
+    pull_policy: never
+    networks: !override
+      app-network: {}
+      voice-link:
+        ipv4_address: 10.254.73.3
+    depends_on:
+      egress:
+        condition: service_healthy
+    extra_hosts:
+      api.twilio.com: 10.254.73.2
+      generativelanguage.googleapis.com: 10.254.73.2
+      api.openai.com: 10.254.73.2
+      api.deepgram.com: 10.254.73.2
+      api.elevenlabs.io: 10.254.73.2
+      api.anthropic.com: 10.254.73.2
+      api.cartesia.ai: 10.254.73.2
+  ui:
+    image: localhost/vona-ui:1.55.0
+    pull_policy: never
+  postgres:
+    image: pgvector/pgvector@sha256:0a878d7e36210c23fc5a08d526a399a0c27726ac33e739e3dbfc78f5dea106ba
+  redis:
+    image: redis@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
+  minio:
+    image: ghcr.io/dograh-hq/minio@sha256:aa0a8b9f55b0ca5ec938eaced3849b52a18b96c36f26b0abf8fc6d3defad28db
+  loopback:
+    image: nginx@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+  egress:
+    image: haproxy@sha256:dc16a4d03329b47fc83a5560dde133eee8e958730f225e03771d3578b8cf78fe
+    pull_policy: never
+    restart: unless-stopped
+    networks:
+      voice-link:
+        ipv4_address: 10.254.73.2
+      provider-wan: {}
+    volumes:
+      - ../VONA/deploy/vona/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ../VONA/deploy/vona/providers.txt:/usr/local/etc/haproxy/providers.txt:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "99:99"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    mem_limit: 80m
+    cpus: 0.5
+    pids_limit: 32
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-q", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 30s
+      start_interval: 3s
+      start_period: 15s
+      timeout: 8s
+      retries: 3
+networks:
+  voice-link:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.254.73.0/29
+  provider-wan:
+    driver: bridge

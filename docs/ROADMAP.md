@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 1 | Completed locally | Private installation, persistent storage and baseline checks |
 | 2 | In progress | Product identity, source builds, local validation and ownership. Remote publication pending approval |
-| 3A | Planned | Controlled outbound connectivity |
+| 3A | Implemented locally | Restricted outbound provider connectivity. See [operations](CONNECTIVITY.md) |
 | 3B-3F | Planned | Local SIP, PSTN, Thai conversation and performance validation |
 | UX | Planned | Test and redesign onboarding, navigation and mobile editing |
 | 4 | Planned | Native Thai review of pronunciation, prosody, repair, backchannels, accents and English switching |

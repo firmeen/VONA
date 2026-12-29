@@ -3,7 +3,7 @@ param(
     [Parameter(Position=0)]
     [ValidateSet('start','stop','restart','health','logs','resources','verify')]
     [string]$Action = 'health',
-    [ValidateSet('api','ui','postgres','redis','minio','loopback')]
+    [ValidateSet('api','ui','postgres','redis','minio','loopback','egress')]
     [string]$Service,
     [ValidateRange(1,5000)][int]$Tail=60,
     [switch]$Follow
@@ -15,6 +15,8 @@ $compose = @('compose','-p','dograh-local','--env-file',"$root\.env",
 $lock = Join-Path $PSScriptRoot 'images.yaml'
 if (Test-Path -LiteralPath $lock) { $compose += @('-f',$lock) }
 $services = @('postgres','redis','minio','api','ui','loopback')
+$hasGateway = (Test-Path -LiteralPath $lock) -and (Select-String -Path $lock -Pattern '^  egress:' -Quiet)
+if ($hasGateway) { $services += 'egress' }
 function Invoke-DograhCompose {
     & docker @compose @args
     if ($LASTEXITCODE -ne 0) { throw "Docker Compose failed ($LASTEXITCODE)." }
@@ -26,6 +28,18 @@ function Confirm-DograhLocal {
         $cfg.services.api.environment.MPS_API_URL -ne 'http://127.0.0.1:1') {
         throw 'Unexpected profile, network or managed service. Check private.yaml and COMPOSE_PROFILES.'
     }
+    if ($hasGateway) {
+        if (!$cfg.networks.'voice-link'.internal -or
+            (Compare-Object @('voice-link','provider-wan') @($cfg.services.egress.networks.PSObject.Properties.Name)) -or
+            (Compare-Object @('voice-link','app-network') @($cfg.services.api.networks.PSObject.Properties.Name))) {
+            throw 'Unexpected gateway or API network policy.'
+        }
+        foreach ($item in @('ui','postgres','minio','redis')) {
+            if (Compare-Object @('app-network') @($cfg.services.$item.networks.PSObject.Properties.Name)) {
+                throw "Unexpected network attached to $item."
+            }
+        }
+    }
     foreach ($s in $services) {
         foreach ($port in $cfg.services.$s.ports) {
             if ($port.host_ip -ne '127.0.0.1' -or $s -ne 'loopback') {
@@ -36,7 +50,7 @@ function Confirm-DograhLocal {
 }
 function Start-DograhStack {
     Confirm-DograhLocal
-    Invoke-DograhCompose up -d --wait --wait-timeout 480 --no-build --pull missing @services
+    Invoke-DograhCompose up -d --wait --wait-timeout 480 --no-build --pull never @services
     Write-Host 'Open http://localhost:3010'
 }
 Push-Location $root
