@@ -166,7 +166,7 @@ class Endpoint:
 
     def request(self,target=None,bad=False,expiry=180):
         if target:
-            check(target in ("1002","6000","6001","2000","9999","900000"),"off-plan call")
+            check(target in ("1002","6000","6001","2000","2001","9999","900000"),"off-plan call")
         method="INVITE" if target else "REGISTER"
         self.cid=nonce() if target else self.regid
         self.fr=f"<sip:{self.user}@{PBX}>;tag="+(nonce() if target else self.regtag)
@@ -300,6 +300,9 @@ def call(target,pt=0,linger=False):
 
 
 def run(mode):
+    if mode in ("thai-offline","thai-live"):
+        from sip_voice import probe
+        return probe(mode=="thai-live")
     if mode in ("test","auth","echo"):
         result=subprocess.run(["sipp",PBX+":5060","-sf","/lab/options.xml","-m","1","-timeout","7s","-nostdin"],cwd="/tmp",capture_output=True,timeout=10)
         check(result.returncode==0,"SIPp unauthenticated OPTIONS challenge failed")
@@ -346,7 +349,7 @@ def run(mode):
 
 if __name__=="__main__":
     try:
-        check(sys.argv[1] in {"test","auth","echo","playback","vona","abandon","bench1","bench2","bench3","sample","repeat"},"invalid action")
+        check(sys.argv[1] in {"thai-offline","thai-live","test","auth","echo","playback","vona","abandon","bench1","bench2","bench3","sample","repeat"},"invalid action")
         run(sys.argv[1])
     except Exception as e:
         print("FAILED",type(e).__name__, str(e) if isinstance(e,RuntimeError) else "check PBX health and timing")

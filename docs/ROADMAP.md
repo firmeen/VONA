@@ -7,7 +7,8 @@
 | 3A | Implemented locally | Restricted outbound provider connectivity. See [operations](CONNECTIVITY.md) |
 | 3B.1 | Completed locally | Telephony infrastructure evaluation |
 | 3B.2 | Implemented locally | [Asterisk, SIP and synthetic bidirectional media](PHASE_3B2_VERIFICATION.md) |
-| 3B.3 | Planned | [Thai SIP trunk and authorized inbound PSTN trial](SIP_INTEGRATION.md) |
+| 3B.3 | PARTIALLY VERIFIED | [Thai Voice Lab and inbound-first Gemini integration](AI_INTEGRATION.md) |
+| Carrier trial | Planned | [Thai SIP trunk and authorized inbound PSTN trial](SIP_INTEGRATION.md) |
 | 3C | Planned | Natural Thai voice, pronunciation and interruption tests |
 | 3D | Planned | Consented outbound PSTN calls and caller ID validation |
 | 3E | Planned | Existing number forwarding and mobile integration |

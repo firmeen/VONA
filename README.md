@@ -46,6 +46,10 @@ See [Architecture](docs/ARCHITECTURE.md), [Branding](docs/BRANDING.md) and [Upst
 
 The [VONA SIP lab](docs/TELEPHONY.md) lets you call extension 2000 from Docker. Asterisk routes the call to a dedicated VONA workflow. Pipecat returns a measured calibration tone. You can test SIP, RTP, signed media and cleanup without a carrier, AI credentials or public endpoints. Read the [verification report](docs/PHASE_3B2_VERIFICATION.md) before comparing local timings with speech latency.
 
+### Thai Voice Lab
+
+[Phase 3B.3](docs/AI_INTEGRATION.md) adds a dedicated inbound lab on extension 2001. You can preview synthetic Thai callers, run an offline SIP announcement or explicitly authorize a limited Gemini Live test. The microphone and public telephone routes are disabled. See [measured results](docs/PHASE_3B3_VERIFICATION.md) and [cost assumptions](docs/AI_COST_ANALYSIS.md).
+
 ## Acknowledgements
 
 Derived from [Dograh AI](https://github.com/dograh-hq/dograh). The upstream community code retains the [BSD 2-Clause licence](LICENSE). Commercial editions and third-party components have their own terms. Read [Third-party notices](THIRD_PARTY_NOTICES.md) before redistribution.

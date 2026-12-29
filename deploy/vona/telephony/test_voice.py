@@ -1,0 +1,122 @@
+"""Run in the deployed API container via stdin. Strictly offline fixtures."""
+import asyncio
+import json
+import secrets
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from api.services.pipecat import voice_live as v
+
+
+class Stream:
+    def __init__(self, *events):
+        self.events=iter(events)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            return json.dumps(next(self.events))
+        except StopIteration:
+            raise StopAsyncIteration
+
+
+class Tests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        v.LEDGER=Path(folder.name)/"test"
+        v.LEDGER.touch()
+        v._BUSY=False
+        v.set_key(None)
+
+    def test_safety(self):
+        self.assertIn("error",v.arm("direct"))
+        self.assertRaises(PermissionError,v.reserve,"sip")
+        self.assertIn("error",v.set_key("invalid"))
+        self.assertEqual(v.reason(429),"quota")
+        self.assertEqual(v.reason(403),"permission")
+        self.assertEqual(v.reason(401),"authentication")
+        self.assertEqual(v.reason(404),"unsupported_model")
+
+    def test_limits(self):
+        key=secrets.token_hex(24)
+        v.set_key(key)
+        v._DISCOVERED=True
+        for _ in range(5):
+            v.arm("sip")
+            self.assertRaises(PermissionError,v.reserve,"direct")
+            v.reserve("sip")
+            self.assertRaises(PermissionError,v.reserve,"sip")
+            v._BUSY=False
+        self.assertEqual(v.status()["reserved_s"],450)
+        self.assertIn("error",v.arm("sip"))
+        self.assertNotIn(key,v.LEDGER.read_text())
+
+    def test_usage(self):
+        details=v.usage({"promptTokenCount":1000,"responseTokenCount":500,
+            "promptTokensDetails":[{"modality":"AUDIO","tokenCount":1000}],
+            "responseTokensDetails":[{"modality":"AUDIO","tokenCount":500}]})
+        self.assertAlmostEqual(details["estimated_thb"],.306)
+        self.assertIsNone(v.usage({"totalTokenCount":100})["estimated_thb"])
+        self.assertNotIn("tools",v.setup("Aoede")["setup"])
+        self.assertRaises(ValueError,v.setup,"unknown")
+
+    async def test_interruption(self):
+        emitted=[]
+        async def emit(kind,data):
+            emitted.append(kind)
+        session=v.GeminiSession("direct","Aoede",emit)
+        session.started=v.CLOCK()
+        pcm={"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAABAA=="}}
+        turn={"serverContent":{"modelTurn":{"parts":[pcm]}}}
+        interrupted={"serverContent":{"interrupted":True,"modelTurn":{"parts":[pcm]}}}
+        await session.receive(Stream(turn,interrupted,turn))
+        self.assertEqual(emitted,["pcm","flush","pcm"])
+        self.assertEqual(len(session.stats["interruptions"]),1)
+        self.assertEqual(session.stats["error"],"provider_closed")
+
+    async def test_pages(self):
+        class Stub:
+            def __init__(self,*a,**kw):
+                self.status=200
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self,*args):
+                pass
+            def get(self,url,**kwargs):
+                self.page=kwargs["params"].get("pageToken")
+                return self
+            async def json(self):
+                if not self.page:
+                    return {"models":[{"name":"models/fake"}],"nextPageToken":"2"}
+                return {"models":[{"name":"models/"+v.MODEL,"supportedGenerationMethods":["bidiGenerateContent"]}]}
+        v.set_key(secrets.token_hex(24))
+        with patch.object(v.aiohttp,"ClientSession",Stub):
+            data=await v.discover()
+        self.assertEqual(data["pages"],2)
+        self.assertTrue(data["discovered"])
+
+    async def test_provider_guard(self):
+        import os
+        from api.services.telephony.failure_reporting import instrument_telephony_provider
+        from types import SimpleNamespace
+        with patch.dict(os.environ,VONA_INBOUND_ONLY="1"):
+            p=instrument_telephony_provider(SimpleNamespace())
+            for fn in (p.initiate_call,p.transfer_call,p.transfer_external_pbx_call):
+                with self.assertRaises(PermissionError):
+                    await fn()
+
+    def test_formats(self):
+        from pipecat.audio import g711
+        for pcm,wire in v.SYNTHETIC.values():
+            self.assertTrue(v.active(pcm))
+            self.assertEqual(len(wire)%160,0)
+            self.assertLess(abs(len(wire)-len(pcm)/4),161)
+            self.assertEqual(len(g711.ulaw_to_pcm(wire)),2*len(wire))
+
+
+unittest.main(verbosity=2)

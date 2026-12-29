@@ -1,5 +1,6 @@
 """Shared shadow-mode failure reporting for telephony provider operations."""
 
+import os
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
@@ -56,6 +57,17 @@ def instrument_telephony_provider(provider: "TelephonyProvider") -> "TelephonyPr
     """Classify outbound initiation errors without changing propagation semantics."""
 
     if getattr(provider, "_dograh_failure_reporting_instrumented", False):
+        return provider
+
+    if os.environ.get("VONA_INBOUND_ONLY") == "1":
+        async def blocked(*args, **kwargs):
+            raise PermissionError("VONA inbound-only deployment")
+
+        # Apply before the best-effort instrumentation block. A provider that
+        # cannot be guarded must never be handed back to callers or workers.
+        for method in ("initiate_call", "transfer_call", "transfer_external_pbx_call"):
+            setattr(provider, method, blocked)
+        provider._dograh_failure_reporting_instrumented = True
         return provider
 
     original = provider.initiate_call

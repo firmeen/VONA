@@ -56,15 +56,21 @@ class Calibration(FrameProcessor):
 async def serve(websocket, run, workflow, config_id, kwargs):
     route = json.loads(Path(os.environ["VONA_LOCAL_ARI"]).read_text())
     context = run.initial_context or {}
+    voice = os.getenv("VONA_VOICE_LAB") == "1" and context.get("called_number") == "2001"
+    if voice:
+        from api.services.pipecat.voice_live import ROUTE
+        from api.services.pipecat.voice_sip import ThaiLab
+
+        route = ROUTE
     if (config_id != route["config"] or workflow.organization_id != route["org"]
-            or workflow.id != route["workflow"] or context.get("called_number") != "2000"
+            or workflow.id != route["workflow"] or context.get("called_number") != ("2001" if voice else "2000")
             or context.get("direction") != "inbound"
             or not ws_auth.enforcement_enabled() or not ws_auth.token_configured()
             or websocket.client.host != "10.254.74.2"):
         await websocket.close(code=4403)
         raise PermissionError("Local ARI profile accepts only the protected lab route")
     audio = create_audio_config("ari")
-    tone = Calibration(run.id)
+    tone = ThaiLab(run.id, websocket) if voice else Calibration(run.id)
     ok = False
     try:
         transport = await registry.get("ari").transport_factory(
@@ -79,10 +85,17 @@ async def serve(websocket, run, workflow, config_id, kwargs):
             await worker.cancel(reason="Local ARI peer disconnected")
 
         logger.info("VONA_LAB run={} workflow={} media_start channel={}",run.id,workflow.id,kwargs["channel_id"])
-        await asyncio.wait_for(run_pipeline_worker(worker), timeout=50)
+        if voice:
+            await tone.supervise(worker)
+        else:
+            await asyncio.wait_for(run_pipeline_worker(worker), timeout=50)
         ok = tone.output > 0
     finally:
         metrics = dict(in_samples=tone.samples,out_samples=tone.output,peak=tone.peak,signal=ok)
+        if voice:
+            metrics.update(provider=tone.live, matched=tone.matched,rejected=tone.rejected,
+                           first_input_ms=tone.first_input)
+            logger.info("VONA_VOICE run={} live={} matched={} rejected={}",run.id,tone.live,tone.matched,tone.rejected)
         logger.info("VONA_LAB run={} media_end in={} out={} peak={}",run.id,tone.samples,tone.output,tone.peak)
         await db_client.update_workflow_run(run_id=run.id, state="completed", is_completed=True,
             gathered_context={"vona_lab":metrics},only_if_unfinished=True)

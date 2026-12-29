@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VONA Thai Voice Lab</title><style>
+:root{color-scheme:dark;font:15px/1.6 "Segoe UI",Tahoma,sans-serif;color:#f4f4fd;background:#0b0d12}
+*{box-sizing:border-box}body{max-width:1060px;padding:0 26px 50px;margin:auto}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:80px;border-bottom:1px solid #292d3b}header b{letter-spacing:.16em;font-size:19px;display:flex;align-items:center;gap:10px}
+a{color:#bebaff}h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.04em;line-height:1.2;margin:34px 0 9px}h2{font-size:18px;margin:0 0 12px}
+p{color:#b3b9cd;margin:6px 0 18px}section{background:#14171f;border:1px solid #2d3242;border-radius:17px;padding:22px;margin-top:18px}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}button,input,select{font:inherit;background:#202433;color:inherit;border:1px solid #393e50;border-radius:9px;padding:10px 14px;min-width:0}
+button{cursor:pointer;font-weight:600}button:hover{border-color:#a9a5ff;background:#2c3043}button:disabled{opacity:.48;cursor:default}button.primary{background:#594fea;color:white}input[type=password]{flex:1;background:#0d0f16}
+label,small{display:block;color:#b9bfd4;font-size:13px;margin:10px 0}#conn{color:#bcb6ff}#notice{padding:12px 16px;border-left:3px solid #928cff;background:#19192a;margin-top:16px}#prompts{display:grid;gap:7px}#prompts button{text-align:left;font-weight:400}
+#speech{min-height:94px;font-size:19px;overflow-wrap:anywhere;white-space:pre-line}#metrics{white-space:pre-wrap;font-size:13px;color:#c7c5ef}
+@media(max-width:740px){.grid{grid-template-columns:1fr;gap:0}body{padding:0 14px 30px}section{padding:15px}}
+</style></head><body>
+<header><b><svg width="34" height="32" viewBox="0 0 34 32" fill="none" stroke="#948dff" stroke-width="5" stroke-linecap="round"><path d="M4 5l11 22M13 5l6 12M30 5L19 27"/></svg>VONA</b><a href="http://localhost:3010/workflow" target="_blank" rel="noreferrer">Dashboard ↗</a></header>
+<h1>Thai Voice Lab</h1>
+<p>VONA Demo Hotel &nbsp;·&nbsp; Synthetic callers only &nbsp;·&nbsp; Direct audio &nbsp;·&nbsp; SIP 2001</p>
+<div id="notice" role="status">Open with Voice.ps1 open to authenticate the dedicated VONA lab.</div>
+<section><div class="row"><h2>Google Gemini Developer API</h2><span id="conn">Locked</span></div>
+<div class="row"><input type="password" id="secret" aria-label="New Gemini API key" autocomplete="off" spellcheck="false" maxlength="180" placeholder="New Gemini API key · memory only" disabled><button id="save" disabled>Save connection</button></div>
+<label><input type="checkbox" id="free" disabled> I confirm this replacement key belongs to the VONA Free Tier project with billing disabled.</label>
+<small>Saving makes no Google request. The key expires when the API process restarts or you run Voice.ps1 forget. Google may review unpaid inputs and responses.</small></section>
+<div class="grid"><section><h2>Conversation</h2>
+<div class="row"><select id="voice" aria-label="Preset voice"></select><button class="primary" id="start" disabled>Start live</button><button id="end" disabled>End</button><button id="refresh" disabled>Refresh</button></div>
+<p id="mode">Microphone disabled · Free Tier</p>
+<div id="speech" lang="th" aria-live="polite"></div>
+<hr style="border:0;border-top:1px solid #303442"><h2>Session measurements</h2>
+<div id="metrics">Waiting for a live session.</div>
+<small>Playback timing reflects browser scheduling. Cost is a paid-tier estimate at 34 THB/USD, subject to available token details.</small>
+</section><section><h2>Thai caller prompts</h2><p>Preview offline or select a prompt during a live response to test interruption.</p><div id="prompts" lang="th"></div></section></div>
+<script>
+const $=id=>document.getElementById(id);
+const ticket=location.hash.slice(1);history.replaceState(null,'',location.pathname);
+let audio,ws,next=0,sources=new Set(),rate=24000,live=false,started=0,first=false;
+const tell=t=>$('notice').textContent=t;
+async function sound(){audio??=new AudioContext();await audio.resume();if(audio.state!=='running')throw Error()}
+function halt(){for(const s of sources){s.stop();s.disconnect()}sources.clear();next=0}
+function send(op,data={}){if(ws?.readyState===1)ws.send(JSON.stringify({op,...data}));else tell('Session expired. Use Voice.ps1 open.')}
+function reset(){halt();$('secret').value='';for(const e of document.querySelectorAll('button, input'))e.disabled=true}
+function show(s){
+ if(s.error){tell('Connection rejected. Check the field and active session.');return}
+ $('conn').textContent=s.saved?(s.discovered?'Discovered · '+s.model:'Saved in memory · unverified'):'No key stored';
+ $('start').disabled=live||s.armed!=='direct'||s.busy||s.stopped;
+ $('mode').textContent='Microphone disabled · '+s.attempts+' / '+s.limit+' Live attempts · '+s.connected_s+' s connected';
+ if(!live)tell(s.stopped?'Provider access paused. Review quota or permissions.':s.saved?(s.armed?'One '+s.armed+' session authorized.':s.discovered?'Ready. Use Voice.ps1 arm-direct, then Refresh.':'Saved locally. No provider test yet.'):'Private lab connected. Preview a synthetic prompt or save your replacement key.');
+}
+function play(buf){
+ const data=new Int16Array(buf),b=audio.createBuffer(1,data.length,rate);
+ const out=b.getChannelData(0);for(let i=0;i<data.length;i++)out[i]=data[i]/32768;
+ const src=audio.createBufferSource();src.buffer=b;src.connect(audio.destination);
+ next=Math.max(audio.currentTime+.025,next);if(next-audio.currentTime>12){halt();send('stop');tell('Playback queue full. Stopped.');return}
+ src.start(next);if(live&&!first){first=true;$('metrics').textContent='Start to scheduled audio '+Math.round(performance.now()-started+(next-audio.currentTime)*1000)+' ms'}
+ next+=b.duration;sources.add(src);src.onended=()=>sources.delete(src)
+}
+$('save').onclick=()=>{if(!$('free').checked||!$('secret').value)return tell('Confirm Free Tier and enter your new key.');send('key',{key:$('secret').value.trim(),free:true});$('secret').value=''};
+$('refresh').onclick=()=>send('status');
+$('start').onclick=async()=>{try{await sound();halt();$('speech').textContent='';live=true;first=false;rate=24000;started=performance.now();$('start').disabled=true;$('end').disabled=false;send('start',{voice:$('voice').value});tell('Connecting…')}catch{tell('Enable audio playback and try again.')}};
+$('end').onclick=()=>{halt();live=false;send('stop');send('status')};
+if(ticket){
+ ws=new WebSocket('ws://localhost:8000/voice-lab/stream');ws.binaryType='arraybuffer';
+ ws.onopen=()=>ws.send(ticket);
+ ws.onclose=()=>{reset();tell('Lab closed. Reopen with Voice.ps1 open.')};
+ ws.onmessage=e=>{
+ if(typeof e.data!=='string'){try{play(e.data)}catch{send('stop');tell('Audio playback failed.')}return}
+ const {kind,value:v}=JSON.parse(e.data);
+ if(kind==='init'){
+ for(const id of ['secret','save','free','refresh'])$(id).disabled=false;
+ for(const voice of v.voices)$('voice').add(new Option(voice,voice));
+ for(const [id,q] of Object.entries(v.questions)){let b=document.createElement('button');b.textContent=q;b.onclick=async()=>{try{await sound();if(!live)halt();send('question',{id})}catch{tell('Audio unavailable.')}};$('prompts').append(b)}show(v)
+ }else if(kind==='status')show(v);
+ else if(kind==='ready')tell('Live · Select a synthetic question.');
+ else if(kind==='preview'){rate=16000;tell('Offline preview · Windows synthetic speech only')}
+ else if(kind==='caption')$('speech').textContent+=v;
+ else if(kind==='turn')$('speech').textContent+='\n';
+ else if(kind==='flush')halt();
+ else if(kind==='error')tell(v);
+ else if(kind==='ended'){
+ live=false;$('end').disabled=true;
+ const cost=v.usage.length&&v.usage.every(u=>u.estimated_thb!==null)?v.usage.reduce((s,u)=>s+u.estimated_thb,0).toFixed(4):'unknown';
+ $('metrics').textContent=['Connected '+(v.connected_s??0)+' s','First provider audio '+(v.first_generated_ms??'—')+' ms','Turn estimates (ms) '+v.responses.map(x=>x.from_last_active_input_ms).join(', '),'Interruptions '+v.interruptions.length,'Estimated THB '+cost,'End '+(v.error||'closed')].join('\n');
+ tell('Session ended. '+(v.error||'Refresh for status.'))
+ }
+ };
+}
+</script></body></html>

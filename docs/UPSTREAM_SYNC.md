@@ -17,7 +17,8 @@ Keep one VONA source checkout at `D:\Project\VONA`. The existing Dograh Compose 
 | `feature/vona-rebranding` | Phase 2 identity, UI and local build |
 | `feature/vona-phase-3a` | Phase 2 plus controlled outbound connectivity |
 | `feature/vona-phase-3b2` | Phase 3A plus the Asterisk lab |
+| `feature/vona-phase-3b3` | Inbound-only Thai Voice Lab |
 
-Use `git log --oneline --decorate -3` to see the checkpoints. Compare with `git diff --stat feature/vona-phase-3a..feature/vona-phase-3b2`. Start the next phase from the latest branch with `git switch -c feature/vona-phase-3b3` once the worktree is clean.
+Use `git log --oneline --decorate -3` to see the checkpoints. Compare with `git diff --stat feature/vona-phase-3a..feature/vona-phase-3b2`. Create subsequent phase branches from the latest verified checkpoint once the worktree is clean. See [Voice Lab rollback](AI_INTEGRATION.md) before switching out of 3B.3.
 
 The running lab bind-mounts files from this checkout. Inspect earlier versions with `git show` or `git diff` while it runs. Before switching to an older branch, drain calls and follow the [deployment rollback guide](TELEPHONY_SECURITY.md). Switching branches alone cannot roll back images, the active operator manifest, credentials, databases or volumes. Keep those outside Git. The non-secret `deploy/vona/Dograh.ps1.template` tracks the matching operator script for each checkpoint. Review it against the installed script before any manual restoration.

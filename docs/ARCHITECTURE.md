@@ -13,3 +13,7 @@ New selections prefer an active eligible Google connection in manual mode, with 
 ## Local telephony
 
 [Phase 3B.2](TELEPHONY.md) layers the scoped manager, signing configuration, redaction, pipeline entry and synthetic processor over the local 3A image. Only the API and Asterisk share ari-link. Asterisk shares sip-lab with the disposable client. Both bridges are internal. The registered VONA ARI transport handles media. The lab processor replaces inference only in the private ARI profile and refuses unrelated assignments. PostgreSQL stores lab runs in a separate workspace. See [security and rollback](TELEPHONY_SECURITY.md).
+
+## Inbound-first voice testing
+
+The [Thai Voice Lab](AI_INTEGRATION.md) separates offline calibration on 2000 from synthetic voice on 2001. The current profile enforces inbound-only provider dispatch. One local API process holds the lab credential in memory. This is a development profile. See [privacy boundaries](PRIVACY_READINESS.md) before considering any commercial caller audio.

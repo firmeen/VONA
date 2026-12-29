@@ -16,6 +16,7 @@ $lab = "$ops\telephony"
 $src = "$PSScriptRoot\telephony"
 $target = "$PSScriptRoot\phase3b2.yaml"
 $active = "$ops\images.yaml"
+$voice = "$PSScriptRoot\phase3b3.yaml"
 $old = "$lab\before\images.yaml"
 $manifest = $active
 $pbx = 'dograh-local-asterisk-1'
@@ -120,6 +121,10 @@ try {
         if ($LASTEXITCODE) { throw 'SIP client image build failed' }
         return
     }
+    if (Test-SameConfig $active $voice) {
+        if ($Action -eq 'rollback') { throw 'Run Voice.ps1 rollback first.' }
+        $target = $voice
+    }
     if ($Action -eq 'start') {
         & "$src\Prepare.ps1"
         if (!(Test-SameConfig $old "$PSScriptRoot\phase3a.yaml") -or
@@ -128,7 +133,8 @@ try {
         }
         $manifest = $target
         Assert-LabPolicy
-        foreach ($image in 'localhost/vona-api:1.55.0-3b2','localhost/vona-asterisk:22.9.0','localhost/vona-siptest:3.7.7') {
+        $tag = if ($target -eq $voice) { 'localhost/vona-api:1.55.0-3b3' } else { 'localhost/vona-api:1.55.0-3b2' }
+        foreach ($image in $tag,'localhost/vona-asterisk:22.9.0','localhost/vona-siptest:3.7.7') {
             docker image inspect --format '{{.Id}}' $image | Out-Null
             if ($LASTEXITCODE) { throw 'Run Telephony.ps1 build first.' }
         }

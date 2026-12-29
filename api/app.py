@@ -1,5 +1,7 @@
 """Set up logging before importing anything else"""
 
+import os
+
 import sentry_sdk
 
 from api.constants import (
@@ -186,6 +188,24 @@ api_router.include_router(main_router)
 
 # main router with api prefix
 app.include_router(api_router, prefix=API_PREFIX)
+
+if os.environ.get("VONA_VOICE_LAB") == "1":
+    from api.routes.voice_lab import router as voice_lab_router
+
+    app.include_router(voice_lab_router)
+
+
+if os.environ.get("VONA_INBOUND_ONLY") == "1":
+    @app.middleware("http")
+    async def restrict_outbound(request: Request, call_next):
+        path = request.url.path.removeprefix(API_PREFIX).rstrip("/")
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and any(
+            path == prefix or path.startswith(prefix + "/")
+            for prefix in ("/public/agent", "/telephony/initiate-call", "/campaign",
+                           "/mcp", "/sms", "/messages")
+        ):
+            return JSONResponse({"detail": "VONA inbound-only deployment"}, status_code=403)
+        return await call_next(request)
 
 # Mount the MCP server — agents reach it at /api/v1/mcp over Streamable HTTP,
 # authenticating with the same X-API-Key header used by the REST API.

@@ -68,7 +68,13 @@ if "workflow" not in data:
     w = api("workflow/create/definition",json.loads((src/"thai.json").read_text(encoding="utf-8")))
     data["workflow"] = w["id"]
     save()
-if [w["id"] for w in api("workflow/fetch")] != [data["workflow"]]:
+expected = {data["workflow"]}
+if (lab/"voice.json").is_file():
+    voice = json.loads((lab/"voice.json").read_text())
+    if voice["org"] != org:
+        sys.exit("Unexpected voice lab owner")
+    expected.add(voice["workflow"])
+if {w["id"] for w in api("workflow/fetch")} != expected:
     sys.exit("Unexpected workflow visibility in the dedicated lab. Check organization assignment.")
 print("PASSED login, anonymous denial and dedicated workflow visibility")
 print("Dedicated local workspace",org,"workflow",data["workflow"])
