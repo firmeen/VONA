@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
-from analysis_voice import price_scenarios
+from analysis_voice import price_scenarios, session_counts
 from voice_checks import answer_indicators
 
 # Substitute both operator JSON documents before importing the CLI.
@@ -27,6 +27,15 @@ class OperatorTests(unittest.TestCase):
         self.assertLess(low, high)
         for key in ("cachedContentTokenCount", "toolUsePromptTokenCount", "totalTokenCount"):
             self.assertIsNone(price_scenarios(u + Counter({key: 1}), 34))
+
+    def test_repeated_usage(self):
+        row = {"tokens": {"promptTokenCount": 6, "responseTokenCount": 4,
+                          "totalTokenCount": 10}, "turn_index": 0}
+        self.assertIsNone(session_counts({"usage": [row, row]}))
+        self.assertIsNone(session_counts({"usage": [dict(row, possible_duplicate=True)]}))
+        self.assertIsNone(session_counts({"usage": []}))
+        separate = session_counts({"usage": [row, dict(row, turn_index=1)]})
+        self.assertEqual(separate["totalTokenCount"], 20)
 
     def test_indicators(self):
         self.assertTrue(answer_indicators("time", "บ่ายสองโมงค่ะ")["expected_phrase"])

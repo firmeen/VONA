@@ -5,6 +5,8 @@ description: Operate the inbound-only local voice lab, configure Gemini securely
 
 # VONA Thai Voice Lab
 
+See the [31 December 2026 rhythm review](THAI_RHYTHM_REVIEW.md) for the five-session ledger, exhausted local permits and offline candidate results. The listening instructions require fresh approval and authorized capacity.
+
 ## Prerequisites
 
 Use the existing VONA Docker Desktop project, Python 3.13 with websockets, Windows PowerShell and the `feature/vona-phase-3b3` branch. Keep the original Compose root, local operator files and protected credentials together. Start in `D:\Project\VONA`. The [main dashboard](http://localhost:3010) and its original sign-in remain available.

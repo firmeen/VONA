@@ -38,9 +38,9 @@ def latency():
         # Retain all events in the raw summary. A packet immediately before a
         # provider cancellation can be stale audio overlapping a new question.
         filtered=[t["from_last_active_input_ms"] for r in done for t in r["responses"]
-                  if not any(0 <= i["at_ms"]-t["at_ms"] <= 500 for i in r["interruptions"])]
+                  if not t.get("overlap") and not any(0 <= i["at_ms"]-t["at_ms"] <= 500 for i in r["interruptions"])]
         summary(path+" raw packet proxy",turns)
-        summary(path+" proxy excluding 500ms before flush",filtered)
+        summary(path+" proxy excluding overlap and 500ms before flush",filtered)
         summary(path+" flush dispatch",[item["flush_dispatch_ms"] for r in done for item in r["interruptions"]])
 
 
@@ -51,11 +51,26 @@ def price_scenarios(u,fx):
     thought=u["thoughtsTokenCount"]
     x=prompt-u["in_audio"]-u["in_text"]
     y=response-u["out_audio"]-u["out_text"]
-    if (min(x,y)<0 or not u["totalTokenCount"] or u["cachedContentTokenCount"]
+    if (any(n for k,n in u.items() if k.endswith(("_video","_image","_document","_unknown")) or k.startswith("tool_"))
+            or min(x,y)<0 or not u["totalTokenCount"] or u["cachedContentTokenCount"]
             or u["toolUsePromptTokenCount"] or prompt+response+thought!=u["totalTokenCount"]):
         return None
     known=u["in_text"]*.75+u["in_audio"]*3+u["out_audio"]*12+(u["out_text"]+thought)*4.5
     return x,y,(known+x*.75+y*4.5)*fx/1e6,(known+x*3+y*12)*fx/1e6
+
+
+def session_counts(event):
+    # Preserve the original ledger. Never silently combine unpriceable events.
+    counts=Counter()
+    seen=set()
+    for row in event["usage"]:
+        tokens=Counter(row["tokens"])
+        identity=(row.get("turn_index"),tuple(sorted(tokens.items())))
+        if row.get("possible_duplicate") or identity in seen or price_scenarios(tokens,1) is None:
+            return None
+        seen.add(identity)
+        counts.update(tokens)
+    return counts or None
 
 
 def observed(fx,phone,infra):
@@ -79,13 +94,23 @@ def observed(fx,phone,infra):
         print("THB per connected min",*(round(r,4) for r in rates),
               "margin incl assumed phone and infra %",*(round(100*(4-r-phone-infra)/4,2) for r in rates))
         return True
-    for line in ledger.read_text().splitlines():
-        event=json.loads(line)
+    events=[json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    reserved=Counter(r["id"] for r in events if r["kind"]=="reserve")
+    ended=Counter(r["id"] for r in events if r["kind"]=="end")
+    if reserved!=ended or any(n!=1 for n in ended.values()):
+        print("Missing or repeated session record. Aggregate unknown.")
+        complete=False
+    for event in events:
         if event["kind"]!="end":
             continue
-        counts=Counter()
-        for usage in event["usage"]:
-            counts.update(usage["tokens"])
+        counts=session_counts(event)
+        if event.get("error"):
+            print("Incomplete session. Observed usage only.")
+            complete=False
+        if counts is None or ended[event["id"]]!=1:
+            print("Missing, ambiguous or duplicate usage. Cost unknown.")
+            complete=False
+            continue
         seconds=event.get("connected_s",0)
         label=f'{event["path"]} {event.get("voice")} run={event.get("run")}'
         complete=display(label,counts,seconds) and complete

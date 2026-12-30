@@ -86,10 +86,76 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         pcm={"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAABAA=="}}
         turn={"serverContent":{"modelTurn":{"parts":[pcm]}}}
         interrupted={"serverContent":{"interrupted":True,"modelTurn":{"parts":[pcm]}}}
-        await session.receive(Stream(turn,interrupted,turn))
+        await session.receive(Stream(turn,interrupted,turn,{"serverContent":{"turnComplete":True}},turn))
+        self.assertEqual(session.stats["discarded_samples"],4)
         self.assertEqual(emitted,["pcm","flush","pcm"])
         self.assertEqual(len(session.stats["interruptions"]),1)
         self.assertEqual(session.stats["error"],"provider_closed")
+
+    def test_profile(self):
+        a=v.setup("Aoede")
+        b=v.setup("Aoede","rhythm")
+        def instructions(payload):
+            return payload["setup"].pop("systemInstruction")["parts"][0]["text"]
+        baseline=instructions(a)
+        improved=instructions(b)
+        self.assertEqual(a,b)
+        self.assertEqual(improved,baseline+"\n"+v.RHYTHM)
+        self.assertIn(v.CONFIG["boundary"],baseline)
+        self.assertIn(v.CONFIG["greeting"],baseline)
+        self.assertRaises(ValueError,v.setup,"Aoede","custom")
+        self.assertEqual(set(v.SYNTHETIC),set(v.FIXTURES))
+        self.assertEqual(len(v.FIXTURES),11)
+
+    def test_split_modalities(self):
+        u=v.usage({"promptTokenCount":10,"responseTokenCount":6,"totalTokenCount":16,
+            "promptTokensDetails":[{"modality":"AUDIO","tokenCount":3},{"modality":"AUDIO","tokenCount":4},
+                                   {"modality":"TEXT","tokenCount":3}],
+            "responseTokensDetails":[{"modality":"TEXT","tokenCount":2},{"modality":"AUDIO","tokenCount":4}]})
+        self.assertEqual(u["tokens"]["in_audio"],7)
+        self.assertAlmostEqual(u["estimated_thb"],.0027285,places=5)
+        unknown=v.usage({"promptTokenCount":20,"responseTokenCount":0,
+                         "promptTokensDetails":[{"modality":"OTHER","tokenCount":2}]})
+        self.assertEqual(unknown["tokens"]["in_unknown"],2)
+        self.assertEqual(unknown["tokens"]["in_unclassified"],18)
+        self.assertIsNone(unknown["estimated_thb"])
+        self.assertIsNone(v.usage({"promptTokenCount":0,"responseTokenCount":0,"totalTokenCount":10})["estimated_thb"])
+
+    async def test_overlap_and_duplicate(self):
+        async def emit(*args): pass
+        s=v.GeminiSession("direct","Aoede",emit)
+        s.started=v.CLOCK()
+        event={"usageMetadata":{"promptTokenCount":1,"responseTokenCount":1},
+               "serverContent":{"modelTurn":{"parts":[{"inlineData":{
+                   "mimeType":"audio/pcm","data":"AAABAA=="}}]}}}
+        await s.receive(Stream({"voiceActivity":{"type":"ACTIVITY_START"}},event,
+                               {"voiceActivity":{"type":"ACTIVITY_END"}}))
+        self.assertEqual([e["type"] for e in s.stats["activity_events"]],["ACTIVITY_START","ACTIVITY_END"])
+        await s.input(bytes(640),True)
+        await s.receive(Stream(event))
+        self.assertTrue(s.stats["usage"][1]["possible_duplicate"])
+        self.assertTrue(s.stats["responses"][0]["overlap"])
+        for _ in range(23):
+            await s.input(bytes(640),False)
+        with self.assertRaises(asyncio.QueueFull):
+            await s.input(bytes(640),False)
+        self.assertEqual(s.stats["queue_peak_frames"],24)
+
+    async def test_failure_cleanup(self):
+        async def emit(*args): pass
+        for exception,label in [(TimeoutError(),"timeout"),(OSError(),"transport_failure")]:
+            v.set_key(secrets.token_hex(24))
+            v._DISCOVERED=True
+            v.arm("direct")
+            session=v.GeminiSession("direct","Aoede",emit)
+            with patch.object(v.websockets,"connect",side_effect=exception) as connect:
+                await session.run()
+                connect.assert_called_once()
+            self.assertEqual(session.stats["error"],label)
+            self.assertFalse(v.status()["busy"])
+            self.assertIsNone(v.status()["armed"])
+        await session.receive(Stream({"error":{"code":429}}))
+        self.assertEqual(session.stats["error"],"quota")
 
     async def test_pages(self):
         class Stub:

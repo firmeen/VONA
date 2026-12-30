@@ -5,6 +5,8 @@ description: Measured Gemini 4 Live sessions, private SIP transport, safety cont
 
 # VONA Phase 3B.3 verification
 
+See the [31 December 2026 rhythm review](THAI_RHYTHM_REVIEW.md) for the five-session ledger, exhausted local permits and offline candidate results. The original four-session measurements below remain historical.
+
 ## Scope
 
 The on-device run used Docker Desktop on the Celeron N5095, project `dograh-local`, API `localhost/vona-api:1.55.0-3b3` and Asterisk 22.9.0. The starting Git revision was `5c0a0baa`. See the [operator guide](AI_INTEGRATION.md), [privacy review](PRIVACY_READINESS.md) and [cost scenarios](AI_COST_ANALYSIS.md). The initial transport checkpoint preceded authenticated Google requests. Model discovery succeeded and four approved, sequential synthetic Live sessions completed. No PSTN route, microphone, paid provider or external business action was used.

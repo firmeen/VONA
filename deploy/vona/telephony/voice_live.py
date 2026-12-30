@@ -37,11 +37,26 @@ def active(pcm):
     return max(map(abs,array.array("h",pcm)),default=0)>180
 
 
-def setup(voice):
+PROFILES = ("baseline", "rhythm")
+RHYTHM = (
+    "คุยเหมือนกำลังฟังคนปลายสายอยู่ ตอบใจความสำคัญก่อน ใช้ถ้อยคำสั้นที่พูดได้ในหนึ่งลมหายใจ "
+    "เว้นจังหวะตามความหมาย ไม่เว้นระหว่างคำที่ต้องฟังติดกัน เช่น จำนวนกับหน่วย "
+    "เวลาแจ้งราคาหรือเวลา ให้ช้าลงนิดเดียวตรงตัวเลข แล้วกลับมาพูดตามปกติ "
+    "พูดคำรับเมื่อช่วยให้คนฟังรู้ว่าเข้าใจ ไม่ขึ้นต้นหรือลงท้ายทุกประโยคแบบเดิม "
+    "ถ้าอีกฝ่ายพูดค้าง ให้รอฟัง ถ้าแก้ข้อมูล ให้ตอบจากข้อมูลใหม่โดยไม่ย้อนพูดคำตอบเก่า "
+    "ถ้าไม่ชัดให้ถามสั้น ๆ ทีละเรื่อง ไม่เดาและไม่ทำเหมือนกำลังดำเนินการให้"
+)
+
+
+def setup(voice, profile="baseline"):
+    if profile not in PROFILES:
+        raise ValueError("profile")
     if voice not in CONFIG["voices"]:
         raise ValueError("voice")
     prompt = "\n".join([CONFIG["persona"],"คำทักทาย: "+CONFIG["greeting"],
                         CONFIG["boundary"], json.dumps(CONFIG["facts"],ensure_ascii=False)])
+    if profile == "rhythm":
+        prompt += "\n" + RHYTHM
     return {"setup":{"model":"models/"+MODEL,
         "systemInstruction":{"parts":[{"text":prompt}]},
         "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{
@@ -53,17 +68,29 @@ def setup(voice):
 def usage(raw):
     """One provider usage event. Report unknown splits rather than guessing."""
     counts = {}
-    for name, prefix in [("prompt","in"),("response","out"),("cache","cache")]:
+    for name, prefix in [("prompt","in"),("response","out"),("cache","cache"),
+                         ("toolUsePrompt","tool")]:
         for item in raw.get(name+"TokensDetails") or []:
-            kind = item.get("modality","").lower()
-            if kind in ("text","audio"):
-                counts[prefix+"_"+kind] = int(item.get("tokenCount",0))
+            kind = str(item.get("modality","")).lower()
+            if kind not in ("text","audio","video","image","document"):
+                kind = "unknown"
+            key = prefix + "_" + kind
+            counts[key] = counts.get(key,0) + int(item.get("tokenCount",0))
     for field in ("promptTokenCount","responseTokenCount","thoughtsTokenCount",
                   "cachedContentTokenCount","toolUsePromptTokenCount","totalTokenCount"):
         if field in raw:
             counts[field] = int(raw[field])
     cost = None
-    if (counts.get("promptTokenCount", -1) == counts.get("in_audio",0)+counts.get("in_text",0)
+    for field, prefix in (("promptTokenCount","in"),("responseTokenCount","out"),
+                          ("cachedContentTokenCount","cache"),("toolUsePromptTokenCount","tool")):
+        if field in counts:
+            counts[prefix+"_unclassified"] = counts[field] - sum(
+                value for k,value in counts.items() if k.startswith(prefix+"_"))
+    valid_total = ("totalTokenCount" not in counts or counts["totalTokenCount"] ==
+                   sum(counts.get(k,0) for k in ("promptTokenCount","responseTokenCount","thoughtsTokenCount")))
+    if (valid_total and all(n>=0 for n in counts.values())
+            and not any(n for k,n in counts.items() if k.endswith(("_unknown","_image","_video","_document","_unclassified")) or k.startswith("tool_"))
+            and counts.get("promptTokenCount", -1) == counts.get("in_audio",0)+counts.get("in_text",0)
             and counts.get("responseTokenCount",-1) == counts.get("out_audio",0)+counts.get("out_text",0)
             and counts.get("cachedContentTokenCount",0) == counts.get("cache_audio",0)+counts.get("cache_text",0)
             and not counts.get("toolUsePromptTokenCount",0)
@@ -189,12 +216,16 @@ async def race(*coroutines):
 
 class GeminiSession:
     """One turn-taking WSS session, one reader and a bounded audio sender."""
-    def __init__(self,path,voice,emit,run=None):
+    def __init__(self,path,voice,emit,run=None,profile='baseline'):
+        self.profile=profile
         self.emit=emit
         self.voice=voice
         self.path=path
         self.frames=asyncio.Queue(24)
-        self.stats=dict(kind="end",model=MODEL,voice=voice,path=path,run=run,usage=[],responses=[],interruptions=[],
+        self.turn=0
+        self.draining=False
+        self.usage_seen=set()
+        self.stats=dict(kind="end",profile=profile,turns=[],input_windows=[],discarded_samples=0,model=MODEL,voice=voice,path=path,run=run,usage=[],responses=[],interruptions=[],
                         sent_samples=0,generated_samples=0,tool_calls=0,error=None)
         self.started=None
         self.connected=None
@@ -209,18 +240,28 @@ class GeminiSession:
         if len(pcm)%2 or len(pcm)>6400:
             raise ValueError("format")
         if active:
+            windows=self.stats["input_windows"]
+            now=self.elapsed()
+            if not windows or now-windows[-1]["last_ms"]>300:
+                windows.append({"first_ms":now})
+            windows[-1]["last_ms"]=now
             self.stats["active_input_samples"]=self.stats.get("active_input_samples",0)+len(pcm)//2
             self.last_input=CLOCK()
             self.waiting=True
-        self.frames.put_nowait(pcm)
+        self.frames.put_nowait((pcm, self.elapsed(), active))
+        self.stats["queue_peak_frames"]=max(self.stats.get("queue_peak_frames",0),self.frames.qsize())
 
     async def sender(self,ws):
         while True:
-            pcm=await self.frames.get()
+            pcm,queued,active=await self.frames.get()
+            self.stats["max_queue_wait_ms"]=max(self.stats.get("max_queue_wait_ms",0),round(self.elapsed()-queued,1))
             self.stats.setdefault("first_input_ms",self.elapsed())
             await asyncio.wait_for(ws.send(json.dumps({"realtimeInput":{"audio":{
                 "data":base64.b64encode(pcm).decode(),"mimeType":"audio/pcm;rate=16000"}}})),3)
             self.stats["sent_samples"]+=len(pcm)//2
+            self.stats["last_input_sent_ms"]=self.elapsed()
+            if active:
+                self.stats["last_active_sent_ms"]=self.elapsed()
 
     async def receive(self,ws):
         async for msg in ws:
@@ -235,16 +276,37 @@ class GeminiSession:
                 self.stats["tool_calls"]+=1
                 self.stats["error"]="tools_prohibited"
                 return
+            activity=(event.get("voiceActivity") or {}).get("type")
+            if activity in ("ACTIVITY_START","ACTIVITY_END"):
+                # Arrival on the server clock, not a provider-side clock offset.
+                self.stats.setdefault("activity_events",[]).append(
+                    {"type":activity,"received_ms":self.elapsed()})
             if event.get("usageMetadata"):
-                self.stats["usage"].append(usage(event["usageMetadata"]))
+                row=usage(event["usageMetadata"])
+                signature=(self.turn,tuple(sorted(row["tokens"].items())))
+                if signature in self.usage_seen:
+                    row.update(possible_duplicate=True,estimated_thb=None)
+                self.usage_seen.add(signature)
+                row.update(turn_index=self.turn,at_ms=self.elapsed())
+                self.stats["usage"].append(row)
             sc=event.get("serverContent") or {}
+            if not sc:
+                continue
+            turns=self.stats["turns"]
+            if len(turns)==self.turn:
+                turns.append({"first_event_ms":self.elapsed()})
+            turn=turns[-1]
             if sc.get("interrupted"):
                 start=CLOCK()
+                detected=self.elapsed()
+                self.draining=True
                 await self.emit("flush",None)
-                self.stats["interruptions"].append({"at_ms":self.elapsed(),
+                self.stats["interruptions"].append({"detected_ms":detected,"at_ms":self.elapsed(),
                     "flush_dispatch_ms":round((CLOCK()-start)*1000,2)})
+                turn["interrupted"]=True
                 self.waiting=True
-                continue
+            # BidiGenerateContent ends an interrupted generation with turnComplete.
+            # Never enqueue its tail or treat it as the answer to the correction.
             for part in (sc.get("modelTurn") or {}).get("parts",[]):
                 blob=part.get("inlineData")
                 if not blob:
@@ -254,25 +316,39 @@ class GeminiSession:
                 audio=base64.b64decode(blob["data"],validate=True)
                 if not audio or len(audio)%2 or len(audio)>480000:
                     raise ValueError("format")
+                if self.draining:
+                    self.stats["discarded_samples"]+=len(audio)//2
+                    continue
                 self.stats.setdefault("first_generated_ms",self.elapsed())
+                turn.setdefault("first_pcm_ms",self.elapsed())
+                turn["last_pcm_ms"]=self.elapsed()
+                turn["samples"]=turn.get("samples",0)+len(audio)//2
                 if self.waiting and self.last_input:
-                    self.stats["responses"].append(dict(at_ms=self.elapsed(),
+                    self.stats["responses"].append(dict(at_ms=self.elapsed(),turn_index=self.turn,
+                        overlap=self.last_output is not None and "dispatched_ms" in turn,
                         from_last_active_input_ms=round((CLOCK()-self.last_input)*1000,1)))
                     self.waiting=False
                 self.stats["generated_samples"]+=len(audio)//2
                 await self.emit("pcm",audio)
+                turn.setdefault("dispatched_ms",self.elapsed())
                 self.last_output=CLOCK()
                 self.stats.setdefault("first_dispatched_ms",self.elapsed())
-            if sc.get("outputTranscription",{}).get("text"):
+            if not self.draining and sc.get("outputTranscription",{}).get("text"):
                 await self.emit("caption",sc["outputTranscription"]["text"][:500])
+            if sc.get("generationComplete"):
+                turn["generation_complete_ms"]=self.elapsed()
             if sc.get("turnComplete"):
                 self.stats["last_turn_complete_ms"]=self.elapsed()
-                await self.emit("turn",None)
+                turn["complete_ms"]=self.elapsed()
+                self.turn+=1
+                if not self.draining:
+                    await self.emit("turn",None)
+                self.draining=False
         self.stats["error"]="provider_closed"
 
     async def run(self):
         global _BUSY
-        payload=setup(self.voice)
+        payload=setup(self.voice,self.profile)
         self.stats["id"]=reserve(self.path)
         self.started=CLOCK()
         try:
@@ -304,11 +380,13 @@ class GeminiSession:
         except Exception:
             self.stats["error"]="transport_failure"
         finally:
+            self.stats["pending_input_frames"]=self.frames.qsize()
             if not self.stats["generated_samples"] and not self.stats["error"]:
                 self.stats["error"]="empty_audio"
             self.stats["connected_s"]=round(CLOCK()-self.connected,3) if self.connected else 0
             self.stats["duration_s"]=round(CLOCK()-self.started,3)
             self.stats["generated_audio_s"]=round(self.stats["generated_samples"]/24000,3)
+            self.stats["input_queue_capacity"]=self.frames.maxsize
             self.stats["active_input_s"]=round(self.stats.get("active_input_samples",0)/16000,3)
             self.stats["input_audio_s"]=round(self.stats["sent_samples"]/16000,3)
             try:

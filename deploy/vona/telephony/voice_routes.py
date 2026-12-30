@@ -71,6 +71,11 @@ async def authorize(ws):
     return user
 
 
+def next_deadline(due,now,duration):
+    # Absorb normal jitter but never burst to catch up after a long stall.
+    return max(due, now-duration/2)+duration
+
+
 async def direct(ws):
     lock=asyncio.Lock()
     session=runner=player=None
@@ -89,11 +94,14 @@ async def direct(ws):
             if target.connected is None or "ready_ms" not in target.stats:
                 await emit("error","Wait for provider readiness")
                 return
+            # Pace from a monotonic deadline so per-frame work does not stretch the fixture.
+            due=live.CLOCK()
             for part in (pcm,bytes(32000)):
                 for i in range(0,len(part),640):
                     chunk=part[i:i+640]
                     await target.input(chunk,part is pcm and live.active(chunk))
-                    await asyncio.sleep(len(chunk)/32000)
+                    due=next_deadline(due,live.CLOCK(),len(chunk)/32000)
+                    await asyncio.sleep(max(0,due-live.CLOCK()))
             await emit("input_end",name)
         else:
             await emit("preview",name)
@@ -131,8 +139,12 @@ async def direct(ws):
             elif op=="start" and msg.get("voice") in live.CONFIG["voices"]:
                 if runner and not runner.done():
                     continue
+                profile=msg.get("profile","baseline")
+                if profile not in live.PROFILES:
+                    await emit("error","Unsupported instruction profile.")
+                    continue
                 await stop(player)
-                session=live.GeminiSession("direct",msg["voice"],emit)
+                session=live.GeminiSession("direct",msg["voice"],emit,profile=profile)
                 runner=asyncio.create_task(run(session))
             elif op=="stop":
                 await stop(player)

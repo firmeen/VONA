@@ -5,6 +5,8 @@ description: Check target economics in baht while keeping actual invoices separa
 
 # Voice cost and margin scenarios
 
+See the [31 December 2026 rhythm review](THAI_RHYTHM_REVIEW.md) for the five-session ledger, exhausted local permits and offline candidate results. The original four-session measurements below remain historical.
+
 Four real synthetic sessions returned usage events. No billing record or carrier quote was available. Financial amounts are scenarios. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-live) lists Gemini 4 Live paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. The lab marks estimates with reported cached tokens as unknown for this model pending billing reconciliation. Confirm actual pricing and billing details before launch.
 
 ## Measured usage and equivalent cost
