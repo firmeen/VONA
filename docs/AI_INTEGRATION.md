@@ -5,6 +5,10 @@ description: Operate the inbound-only local voice lab, configure Gemini securely
 
 # VONA Thai Voice Lab
 
+## 3B.4 candidate
+
+For candidate builds use [Usage control](USAGE_CONTROL.md) and [verification](PHASE_3B4_VERIFICATION.md) first. The guide below describes the legacy 3B.3 deployment. On 3B.4 build creates a distinct tag and offline verifies it. The legacy start and rollback commands do not activate the candidate. The 3B.4 operator requires an enabled policy before initiating discovery or granting a permit. All original attempts are exhausted. Do not use an earlier launcher to bypass a gate.
+
 See the [31 December 2026 rhythm review](THAI_RHYTHM_REVIEW.md) for the five-session ledger, exhausted local permits and offline candidate results. The listening instructions require fresh approval and authorized capacity.
 
 ## Prerequisites

@@ -5,6 +5,10 @@ description: Separate the offline playback findings from the listening trials th
 
 # Thai speech rhythm review
 
+## 3B.4 follow-up
+
+See [the isolated results](PHASE_3B4_VERIFICATION.md) and [listening form](THAI_VOICE_EVALUATION.md). Baseline and Rhythm remain unchanged. The optional focus profile adds only a correction instruction to Rhythm. Compare it separately to test whether emphasizing the changed value avoids unnecessary repetition without sacrificing accuracy. The old standalone container command below applies to 5e223fc9 only. Use the new offline runner at 3B.4.
+
 VONA-P3B3-VERIFY-001 · 2026-12-31 · **PARTIAL · UNDER REVIEW**
 
 ## Evidence and limitations

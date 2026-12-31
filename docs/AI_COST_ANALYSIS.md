@@ -5,6 +5,10 @@ description: Check target economics in baht while keeping actual invoices separa
 
 # Voice cost and margin scenarios
 
+## 3B.4 accounting
+
+The unchanged five-session ledger contains 19 usage rows, 145.634 connected seconds and 64,978 tokens. The fifth had no caller input. The old price scenarios give 1.4437 / 3.0721 THB per connected minute across five. They cannot authorize spend. See [Usage control](USAGE_CONTROL.md). A missing per-event estimate, interrupted session without an end, repeated within-turn signature or unpriced breakdown prevents treating the aggregate as reliable. The optional threshold checks reported estimates after events and cannot prevent in-flight cost. Interrupted-turn samples count dispatched output, not what a listener heard. Cancelled-generation tokens cannot always be attributed. No new provider data or invoice.
+
 See the [31 December 2026 rhythm review](THAI_RHYTHM_REVIEW.md) for the five-session ledger, exhausted local permits and offline candidate results. The original four-session measurements below remain historical.
 
 Four real synthetic sessions returned usage events. No billing record or carrier quote was available. Financial amounts are scenarios. The [Google price table](https://ai.google.dev/gemini-api/docs/pricing#gemini-4-live) lists Gemini 4 Live paid-equivalent input at USD 0.75 per million text tokens and USD 3 per million audio tokens. Output costs USD 4.50 and 12 respectively. The lab marks estimates with reported cached tokens as unknown for this model pending billing reconciliation. Confirm actual pricing and billing details before launch.
