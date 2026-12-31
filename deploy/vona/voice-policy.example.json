@@ -1,0 +1,12 @@
+{
+  "live": false,
+  "max_attempts": 5,
+  "session_s": 90,
+  "max_reserved_s": 450,
+  "concurrent": 1,
+  "warning_pct": 80,
+  "emergency_stop": false,
+  "suspend_on_error": true,
+  "acknowledged_holds": 0,
+  "cost_ceiling_thb": null
+}

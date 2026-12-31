@@ -23,10 +23,11 @@ label,small{display:block;color:#b9bfd4;font-size:13px;margin:10px 0}#conn{color
 <small>Saving makes no Google request. The key expires when the API process restarts or you run Voice.ps1 forget. Google may review unpaid inputs and responses.</small></section>
 <div class="grid"><section><h2>Conversation</h2>
 <label for="profile">Direct AI instructions</label>
-<select id="profile" disabled><option value="baseline">Baseline</option><option value="rhythm">Improved Rhythm · experimental</option></select>
+<select id="profile" disabled><option value="baseline">Baseline</option><option value="rhythm">Improved Rhythm · experimental</option><option value="focus">Correction focus · experimental</option></select>
 <p id="source" role="status">Offline · synthetic caller only</p>
 <div class="row"><select id="voice" aria-label="Preset voice"></select><button class="primary" id="start" disabled>Start live</button><button id="end" disabled>End</button><button id="refresh" disabled>Refresh</button></div>
 <p id="mode">Microphone disabled · Free Tier</p>
+<p id="budget" aria-live="polite"></p><small>Local limits only · Google quota and billing unknown. Emergency stop via Voice.ps1 emergency-stop.</small>
 <div id="speech" lang="th" aria-live="polite"></div>
 <hr style="border:0;border-top:1px solid #303442"><h2>Session measurements</h2>
 <div id="timing" style="white-space:pre-wrap"></div><div id="metrics">Waiting for a live session.</div>
@@ -36,13 +37,15 @@ label,small{display:block;color:#b9bfd4;font-size:13px;margin:10px 0}#conn{color
 const $=id=>document.getElementById(id);
 const ticket=location.hash.slice(1);history.replaceState(null,'',location.pathname);
 let preview=false,stopping=false,ready=false,previewPending=false,mode='offline',scenario='—';
+let minGeneration=0,lastGeneration=-1,lastCue,activeRx,activeSchedule;
 let gaps=0,maxQueue=0,flushCount=0,dropCount=0,receivedAt,scheduledAt,cancelMs;
 function timing(){
  const ms=n=>n==null?'—':Math.round(n)+' ms';
  $('source').textContent=mode+' · '+scenario;
  $('timing').textContent='Initial PCM received / scheduled '+ms(receivedAt)+' / '+ms(scheduledAt)+
    '\nPeak queue '+ms(maxQueue)+' · underruns '+gaps+' · flushes '+flushCount+
-   '\nLocal stop dispatch '+ms(cancelMs)+' · ignored frames '+dropCount;
+   '\nLocal stop dispatch '+ms(cancelMs)+' · ignored frames '+dropCount+
+   '\nLast prompt click → active PCM / scheduled '+ms(activeRx)+' / '+ms(activeSchedule)+' (may overlap)';
 }
 let audio,ws,next=0,sources=new Set(),rate=24000,live=false,started=0,first=false;
 const tell=t=>$('notice').textContent=t;
@@ -61,17 +64,30 @@ function reset(){halt();$('secret').value='';for(const e of document.querySelect
 function show(s){
  if(s.error){tell('Connection rejected. Check the field and active session.');return}
  $('conn').textContent=s.saved?(s.discovered?'Discovered · '+s.model:'Saved in memory · unverified · '+s.model):'No key stored · '+s.model;
- const exhausted=s.attempts>=s.limit;
+ const exhausted=s.capacity===0||s.attempts>=s.limit;
+ if(s.policy)$('budget').textContent=[
+   'Local capacity '+s.capacity+' · active '+s.active+'/'+s.policy.concurrent,
+   'Reserved '+(s.reserved_s??'unknown')+'/'+s.policy.max_reserved_s+' s · remaining '+(s.remaining_s??'unknown')+' s · session '+s.policy.session_s+' s',
+   'Estimated THB '+(s.estimated_thb??'unknown'),
+   'Warnings '+(s.warnings.join(', ')||'none'),
+   'Blocks '+(s.reasons.join(', ')||'none')
+ ].join(' · ');
  $('profile').disabled=$('voice').disabled=live||stopping;
  $('start').disabled=live||stopping||previewPending||exhausted||s.armed!=='direct'||s.busy||s.stopped;
  $('mode').textContent='Microphone disabled · '+s.attempts+' / '+s.limit+' Live attempts · '+s.connected_s+' s connected';
  if(exhausted&&!live){tell('Lab limit reached · offline synthetic caller previews only.');return}
- if(!live)tell(s.stopped?'Provider access paused. Review quota or permissions.':s.saved?(s.armed?'One '+s.armed+' session authorized.':s.discovered?'Ready. Use Voice.ps1 arm-direct, then Refresh.':'Saved locally. No provider test yet.'):'Private lab connected. Preview a synthetic prompt or save your replacement key.');
+ if(!live)tell(s.stopped?'Local policy paused. Review the listed blocks.':s.saved?(s.armed?'One '+s.armed+' session authorized.':s.discovered?'Ready. Use Voice.ps1 arm-direct, then Refresh.':'Saved locally. No provider test yet.'):'Private lab connected. Preview a synthetic prompt or save your replacement key.');
 }
 function play(buf){
  if(stopping||(!live&&!preview)||(live&&!ready)){dropCount++;timing();return}
  if(live&&!first)receivedAt=performance.now()-started;
- const data=new Int16Array(buf),b=audio.createBuffer(1,data.length,rate);
+ if(live){
+   if(buf.byteLength<6||buf.byteLength%2)throw Error();
+   const generation=new DataView(buf).getUint32(0);
+   if(generation<minGeneration||generation<lastGeneration){dropCount++;timing();return}
+   lastGeneration=generation;
+ }
+ const data=new Int16Array(buf,live?4:0),b=audio.createBuffer(1,data.length,rate);
  const out=b.getChannelData(0);for(let i=0;i<data.length;i++)out[i]=data[i]/32768;
  const src=audio.createBufferSource();src.buffer=b;src.connect(audio.destination);
  // Reserve lead only at a new stream or after an underrun. Keep contiguous PCM sample times.
@@ -80,6 +96,10 @@ function play(buf){
  if(next-now+b.duration>12){stopPlayback();tell('Playback queue full. Stopped.');return}
  maxQueue=Math.max(maxQueue,(next-now+b.duration)*1000);
  if(live&&!first)scheduledAt=performance.now()-started+(next-now)*1000;
+ if(live&&lastCue!=null&&activeRx==null&&data.some(x=>Math.abs(x)>180)){
+   activeRx=performance.now()-lastCue;
+   activeSchedule=activeRx+(next-now)*1000;
+ }
  src.start(next);if(live&&!first){first=true;$('metrics').textContent='Start to scheduled audio '+Math.round(performance.now()-started+(next-audio.currentTime)*1000)+' ms'}
  next+=b.duration;sources.add(src);src.onended=()=>{sources.delete(src);if(!sources.size&&audio.currentTime>=next)next=0};
  if(preview){preview=previewPending=false;send('status')}
@@ -90,8 +110,9 @@ $('refresh').onclick=()=>send('status');
 $('start').onclick=async()=>{try{if(live||stopping||previewPending||$('start').disabled)return;
  $('start').disabled=true;await sound();halt();preview=ready=false;
  receivedAt=scheduledAt=cancelMs=undefined;maxQueue=gaps=flushCount=dropCount=0;
+ minGeneration=0;lastGeneration=-1;lastCue=activeRx=activeSchedule=undefined;
  scenario='Greeting';mode='Connecting';timing();$('profile').disabled=$('voice').disabled=true;
- $('speech').textContent='';live=true;first=false;rate=24000;started=performance.now();$('start').disabled=true;$('end').disabled=false;send('start',{voice:$('voice').value,profile:$('profile').value});tell('Connecting…')}catch{send('status');tell('Enable audio playback and try again.')}};
+ $('speech').textContent='';live=true;first=false;rate=24000;started=performance.now();$('start').disabled=true;$('end').disabled=false;send('start',{tagged:true,voice:$('voice').value,profile:$('profile').value});tell('Connecting…')}catch{send('status');tell('Enable audio playback and try again.')}};
 $('end').onclick=stopPlayback;
 if(ticket){
  ws=new WebSocket('ws://localhost:8000/voice-lab/stream');ws.binaryType='arraybuffer';
@@ -105,6 +126,7 @@ if(ticket){
  for(const voice of v.voices)$('voice').add(new Option(voice,voice));
  for(const [id,q] of Object.entries(v.questions)){let b=document.createElement('button');b.textContent=q;b.onclick=async()=>{try{if(stopping||previewPending||(live&&!ready))return;
  await sound();if(!live){halt();previewPending=true;$('start').disabled=true}
+ if(live){lastCue=performance.now();activeRx=activeSchedule=undefined}
  send('question',{id})}catch{tell('Audio unavailable.')}};$('prompts').append(b)}show(v)
  }else if(kind==='status')show(v);
  else if(kind==='ready'&&live){ready=true;mode='Live AI · '+$('voice').value+' · '+$('profile').value;timing();tell('Live · Select a synthetic question.')}
@@ -112,11 +134,14 @@ if(ticket){
  else if(kind==='preview'&&!live&&previewPending&&!stopping){preview=true;mode='Offline caller · Windows speech';rate=16000;tell('Offline preview · Windows synthetic speech only')}
  else if(kind==='caption')$('speech').textContent+=v;
  else if(kind==='turn'){$('speech').textContent+='\n';if(!sources.size)next=0}
- else if(kind==='flush'){if(live)flushCount++;halt();stopping=false;timing()}
+ else if(kind==='flush'){if(live){
+   flushCount++;minGeneration=Math.max(minGeneration,(Number.isInteger(v)?v:lastGeneration)+1);
+   activeRx=activeSchedule=undefined;$('speech').textContent='';
+ }halt();stopping=false;timing()}
  else if(kind==='error'){previewPending=false;tell(v)}
  else if(kind==='ended'){
  live=ready=false;halt();mode='Ended · '+(v.profile||'baseline');timing();$('end').disabled=true;
- const cost=v.usage.length&&v.usage.every(u=>u.estimated_thb!==null)?v.usage.reduce((s,u)=>s+u.estimated_thb,0).toFixed(4):'unknown';
+ const cost=v.estimated_thb?.toFixed(4)??'unknown';
  $('metrics').textContent=['Connected '+(v.connected_s??0)+' s','First provider audio '+(v.first_generated_ms??'—')+' ms','Packet proxy ms (overlap excluded) '+v.responses.filter(x=>!x.overlap).map(x=>x.from_last_active_input_ms).join(', '),'Reported tokens '+(v.usage.length&&v.usage.every(u=>u.tokens.totalTokenCount!=null&&!u.possible_duplicate)?v.usage.reduce((s,u)=>s+u.tokens.totalTokenCount,0):'unknown'),'Interruptions '+v.interruptions.length,'Estimated THB '+cost,'End '+(v.error||'closed')].join('\n');
  tell('Session ended. '+(v.error||'Refresh for status.'));send('status')
  }

@@ -1,9 +1,7 @@
 """Run in an isolated, networkless disposable copy of the lab image."""
 import asyncio
-import importlib.util
 import math
 import os
-import runpy
 import statistics
 import struct
 import sys
@@ -17,13 +15,17 @@ if __name__ == "__main__":
     os.environ.update(DATABASE_URL="postgresql+asyncpg://localhost/offline",
                       REDIS_URL="redis://localhost/0")
     sys.path.insert(0, "/app")
-    import api.services.pipecat as package
-    spec=importlib.util.spec_from_file_location("api.services.pipecat.voice_live",here/"voice_live.py")
-    v=importlib.util.module_from_spec(spec)
-    sys.modules[spec.name]=package.voice_live=v
-    spec.loader.exec_module(v)
+    # Exercise the built packages. Reject drift between host and image.
+    from api.services.pipecat import voice_live as v
+    from api.services.pipecat.voice_sip import ThaiLab
+    from api.routes import voice_lab as routes
+    for f in ("voice_live.py","voice_sip.py","voice_policy.py","hotel.json","fixtures.json","voice_routes.py","voice_lab.html"):
+        target = (Path(routes.__file__) if f=="voice_routes.py" else
+                  Path(routes.__file__).with_name(f) if f.endswith(".html") else Path(v.__file__).with_name(f))
+        assert target.read_bytes() == (here/f).read_bytes(), f
+    print("PASS image matches seven lab files")
     from pipecat.audio.utils import create_stream_resampler
-    from voice_sip import ThaiLab
+
 
     async def diagnostics():
         for src,dst in [(8000,16000),(24000,8000)]:
@@ -45,6 +47,7 @@ if __name__ == "__main__":
             start=time.monotonic()
             await asyncio.sleep(.02)
             jitter.append((time.monotonic()-start)*1000-20)
+        print("timer raw ms", [round(x,3) for x in jitter])
         print("20ms timer overshoot n min mean p50 p90 p95 p99 max",len(jitter),*[round(x,2) for x in
               [min(jitter),statistics.mean(jitter),statistics.median(jitter),sorted(jitter)[44],
                sorted(jitter)[47],max(jitter),max(jitter)]])
@@ -57,7 +60,7 @@ if __name__ == "__main__":
         fake.websocket.send_text.assert_awaited_once_with("FLUSH_MEDIA")
         assert not fake.queued_until and fake.output_resampler is not None
         print("PASS SIP flush dispatch mock")
-        import voice_routes as routes
+
         due=0
         old=0
         for _ in range(100):
@@ -67,4 +70,8 @@ if __name__ == "__main__":
         assert routes.next_deadline(0,.2,.02)>.2
         print("PASS simulated 100x20ms fixture + 2ms work each, old/new ms",round(old*1000),round(due*1000))
     asyncio.run(diagnostics())
-    runpy.run_path(str(here/"test_voice.py"),run_name="__main__")
+    import unittest
+    suite=unittest.TestSuite()
+    for module in ("test_voice","test_governance"):
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromName(module))
+    raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())

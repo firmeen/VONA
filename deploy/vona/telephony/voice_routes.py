@@ -36,6 +36,8 @@ async def command(action:str, request:Request, user=Depends(require(*_permission
         ticket=secrets.token_urlsafe(32)
         _tickets[ticket]=(live.CLOCK()+60,request.headers["authorization"][7:])
         return {"ticket":ticket}
+    if action=="emergency-stop":
+        return live.emergency_stop()
     if action=="discover":
         return await live.discover()
     if action=="report":
@@ -79,13 +81,18 @@ def next_deadline(due,now,duration):
 async def direct(ws):
     lock=asyncio.Lock()
     session=runner=player=None
+    tagged=False
 
     async def emit(kind,value=None):
         async with lock:
             if kind=="pcm":
+                if tagged:
+                    value=session.turn.to_bytes(4,"big")+value
                 await asyncio.wait_for(ws.send_bytes(value),3)
             else:
-                await ws.send_json({"kind":kind,"value":value})
+                if kind=="flush" and session and tagged:
+                    value=session.turn
+                await asyncio.wait_for(ws.send_json({"kind":kind,"value":value}),3)
 
     async def play(name,target):
         pcm=live.SYNTHETIC[name][0]
@@ -99,7 +106,13 @@ async def direct(ws):
             for part in (pcm,bytes(32000)):
                 for i in range(0,len(part),640):
                     chunk=part[i:i+640]
-                    await target.input(chunk,part is pcm and live.active(chunk))
+                    try:
+                        await target.input(chunk,part is pcm and live.active(chunk))
+                    except asyncio.QueueFull:
+                        target.stats["error"]="input_overflow"
+                        if runner:
+                            runner.cancel()
+                        return
                     due=next_deadline(due,live.CLOCK(),len(chunk)/32000)
                     await asyncio.sleep(max(0,due-live.CLOCK()))
             await emit("input_end",name)
@@ -117,6 +130,7 @@ async def direct(ws):
         except Exception:
             await emit("error","Session stopped safely.")
         finally:
+            await stop(player)
             await emit("ended",target.stats)
 
     async def stop(task):
@@ -144,9 +158,12 @@ async def direct(ws):
                     await emit("error","Unsupported instruction profile.")
                     continue
                 await stop(player)
+                tagged=msg.get("tagged") is True
                 session=live.GeminiSession("direct",msg["voice"],emit,profile=profile)
                 runner=asyncio.create_task(run(session))
             elif op=="stop":
+                if session:
+                    session.requested_stop=True
                 await stop(player)
                 await stop(runner)
                 session=runner=player=None
@@ -155,7 +172,9 @@ async def direct(ws):
                 if player and not player.done():
                     await emit("error","Wait for the caller audio to finish.")
                     continue
-                target=session if runner and not runner.done() else None
+                if runner and runner.done():
+                    session=runner=None
+                target=session
                 player=asyncio.create_task(play(msg["id"],target))
             elif op=="status":
                 await emit("status",live.status())

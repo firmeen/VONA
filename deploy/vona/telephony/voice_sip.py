@@ -83,7 +83,9 @@ class ThaiLab(FrameProcessor):
                     if block:
                         await self.session.input(block,active)
                 except asyncio.QueueFull:
+                    self.session.stats["error"]="input_overflow"
                     self.failed.set()
+                    return
             elif not self.live and not self.played and self.matched>=5:
                 self.played=True
                 await self.push_frame(OutputAudioRawFrame(audio=self.offline,sample_rate=8000,num_channels=1))
@@ -113,6 +115,8 @@ class ThaiLab(FrameProcessor):
             tasks.append(asyncio.create_task(provider()))
         try:
             await asyncio.wait_for(run_pipeline_worker(worker),50)
+            if self.session and not self.failed.is_set():
+                self.session.requested_stop=True
         finally:
             for task in tasks:
                 task.cancel()

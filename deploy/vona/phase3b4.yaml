@@ -1,0 +1,12 @@
+# Append after images.yaml for an explicitly approved API-only activation.
+services:
+  api:
+    image: ${VONA_LAB_IMAGE:?Set the reviewed local image tag}
+    pull_policy: never
+    volumes:
+      - type: bind
+        source: ${VONA_LAB_POLICY:?Set the absolute policy file path}
+        target: /run/vona-lab/policy.json
+        read_only: true
+        bind:
+          create_host_path: false

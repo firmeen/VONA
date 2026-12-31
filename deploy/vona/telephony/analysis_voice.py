@@ -34,6 +34,12 @@ def latency():
         done=[r for r in events if r["kind"]=="end" and r["path"]==path]
         for key in ("connect_ms","ready_ms","first_input_ms","first_generated_ms","first_dispatched_ms"):
             summary(path+" "+key,[r[key] for r in done if key in r])
+        stages=[t for r in done for t in r.get("turns",[])]
+        for name,stop,start in (("receive to decoded PCM","first_pcm_ms","first_audio_received_ms"),
+                                ("first PCM to dispatch","dispatched_ms","first_pcm_ms"),
+                                ("last active send to receive (raw)","first_audio_received_ms","last_active_sent_ms")):
+            summary(path+" "+name,[t[stop]-t[start] for t in stages
+                                   if t.get(stop) is not None and t.get(start) is not None])
         turns=[turn["from_last_active_input_ms"] for r in done for turn in r["responses"]]
         # Retain all events in the raw summary. A packet immediately before a
         # provider cancellation can be stale audio overlapping a new question.
@@ -104,7 +110,7 @@ def observed(fx,phone,infra):
         if event["kind"]!="end":
             continue
         counts=session_counts(event)
-        if event.get("error"):
+        if event.get("error") or event.get("outcome")=="cancelled":
             print("Incomplete session. Observed usage only.")
             complete=False
         if counts is None or ended[event["id"]]!=1:

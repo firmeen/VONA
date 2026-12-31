@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('build','prepare','start','rollback','open','listen','status','report','forget','discover',
+param([ValidateSet('build','offline','prepare','start','rollback','open','listen','emergency-stop','status','report','forget','discover',
     'arm-direct','test-sip','live-sip','test-direct','test-policy','test-live','test-kore','latency','cost','health','regression')]
     [string]$Action='status')
 $ErrorActionPreference='Stop'
@@ -42,8 +42,17 @@ function Invoke-VoiceSip([bool]$cloud) {
 }
 Push-Location $root
 try {
-    if ($Action -eq 'build') {
-        docker build --pull=false -t localhost/vona-api:1.55.0-3b3 -f "$src\voice.Dockerfile" .
+    if ($Action -in 'build','offline') {
+        $rev=git rev-parse HEAD
+        Assert-VoiceExit
+        if (git status --porcelain) {throw 'Build from a clean committed revision.'}
+        if ($Action -eq 'offline') {
+            $image="localhost/vona-api:3b4-$($rev.Substring(0,8))"
+            docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /app/dograh_pcm_cache:rw,size=8m,mode=1777 --cpus 1 --memory 900m --tmpfs /tmp:rw,size=48m -v "${src}:/candidate:ro" -v "$lab\synthetic.json:/run/vona-lab/synthetic.json:ro" -v "$lab\voice.json:/run/vona-lab/voice.json:ro" -v "$PSScriptRoot\voice-policy.example.json:/policy-example.json:ro" --entrypoint python $image -B /candidate/test_candidate.py
+            Assert-VoiceExit
+            return
+        }
+        docker build --pull=false --network none --build-arg "VONA_REVISION=$rev" -t "localhost/vona-api:3b4-$($rev.Substring(0,8))" -f "$src\voice.Dockerfile" .
         Assert-VoiceExit
         return
     }

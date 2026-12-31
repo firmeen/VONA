@@ -30,7 +30,10 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         v.LEDGER=Path(folder.name)/"test"
         v.LEDGER.touch()
-        v._BUSY=False
+        v._BUSY=v._HALTED=False
+        v._ACTIVE_ID=v._TASK=None
+        v.POLICY=v.governance.Policy(live=True, suspend_on_error=False)
+        v.POLICY_ERROR=None
         v.set_key(None)
 
     def test_safety(self):
@@ -61,8 +64,10 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         for _ in range(5):
             v.arm("sip")
             self.assertRaises(PermissionError,v.reserve,"direct")
-            v.reserve("sip")
+            key_id=v.reserve("sip")
             self.assertRaises(PermissionError,v.reserve,"sip")
+            v.record(dict(kind="end",id=key_id,path="sip",connected_s=0,usage=[]))
+            v._ACTIVE_ID=None
             v._BUSY=False
         self.assertEqual(v.status()["reserved_s"],450)
         self.assertIn("error",v.arm("sip"))
@@ -197,4 +202,5 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(g711.ulaw_to_pcm(wire)),2*len(wire))
 
 
-unittest.main(verbosity=2)
+if __name__=="__main__":
+    unittest.main(verbosity=2)

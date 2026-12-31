@@ -5,12 +5,16 @@ import array
 import json
 import os
 import secrets
+import threading
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import aiohttp
 import websockets
 import websockets.exceptions
+
+from api.services.pipecat import voice_policy as governance
 
 BASE = Path(__file__).parent
 CONFIG = json.loads((BASE/"hotel.json").read_text(encoding="utf-8"))
@@ -19,8 +23,10 @@ ROOT = Path("/run/vona-lab")
 HOST = "generativelanguage.googleapis.com"
 MODEL = CONFIG["model"]
 CANDIDATES = ("gemini-live-1", "gemini-4-live", "gemini-3.5-flash-lite")
-CAP = 5
-TIMEOUT = 90
+POLICY, POLICY_ERROR = governance.load()
+_LOCK = threading.RLock()
+_ACTIVE_ID = _TASK = None
+_HALTED = False
 FX = 34.0
 CLOCK = time.monotonic
 SYNTHETIC = {k: tuple(base64.b64decode(x) for x in v)
@@ -37,7 +43,7 @@ def active(pcm):
     return max(map(abs,array.array("h",pcm)),default=0)>180
 
 
-PROFILES = ("baseline", "rhythm")
+PROFILES = ("baseline", "rhythm", "focus")
 RHYTHM = (
     "คุยเหมือนกำลังฟังคนปลายสายอยู่ ตอบใจความสำคัญก่อน ใช้ถ้อยคำสั้นที่พูดได้ในหนึ่งลมหายใจ "
     "เว้นจังหวะตามความหมาย ไม่เว้นระหว่างคำที่ต้องฟังติดกัน เช่น จำนวนกับหน่วย "
@@ -55,8 +61,16 @@ def setup(voice, profile="baseline"):
         raise ValueError("voice")
     prompt = "\n".join([CONFIG["persona"],"คำทักทาย: "+CONFIG["greeting"],
                         CONFIG["boundary"], json.dumps(CONFIG["facts"],ensure_ascii=False)])
-    if profile == "rhythm":
+    if profile in ("rhythm", "focus"):
         prompt += "\n" + RHYTHM
+    if profile == "focus":
+        # One experimental variable vs Rhythm: make only the changed slot salient.
+        prompt += (
+            "\nเมื่อผู้โทรแก้ข้อมูลกลางประโยค ให้ฟังจนจบแล้วใช้ค่าล่าสุด "
+            "ยืนยันเฉพาะส่วนที่เปลี่ยนถ้าจำเป็น ไม่ทวนทั้งเรื่องหรือรับปากว่าจัดการแล้ว "
+            "ถ้าผู้โทรแก้วัน เวลา หรือจำนวน ให้อ่านค่านั้นพร้อมหน่วยตามภาษาที่ผู้โทรใช้ "
+            "ถ้ายังบอกไม่ครบ ให้ถามสั้น ๆ เฉพาะจุดที่ขาด"
+        )
     return {"setup":{"model":"models/"+MODEL,
         "systemInstruction":{"parts":[{"text":prompt}]},
         "generationConfig":{"responseModalities":["AUDIO"],"speechConfig":{
@@ -105,7 +119,10 @@ def usage(raw):
 
 
 def history():
-    return [json.loads(row) for row in LEDGER.read_text().splitlines() if row.strip()]
+    data = LEDGER.read_text(encoding="ascii")
+    if data and not data.endswith("\n"):
+        raise ValueError("incomplete record")
+    return [json.loads(row, object_pairs_hook=governance.unique) for row in data.splitlines() if row.strip()]
 
 
 def record(event):
@@ -116,13 +133,38 @@ def record(event):
 
 
 def status():
-    rows=history()
-    attempts=[r for r in rows if r["kind"]=="reserve"]
-    stopped=any(r.get("error") in ("quota","permission","billing") for r in rows)
-    return dict(model=MODEL, saved=bool(_KEY), discovered=_DISCOVERED, busy=_BUSY,
-                stopped=stopped, attempts=len(attempts),limit=CAP,
-                reserved_s=len(attempts)*TIMEOUT, connected_s=round(sum(r.get("connected_s",0) for r in rows),2),
-                armed=_ARMED[0] if _ARMED and _ARMED[1]>CLOCK() else None)
+    with _LOCK:
+        try:
+            rows = history()
+            s = governance.snapshot(rows, POLICY, _ACTIVE_ID)
+            # This deployment already spent its original five reservations.
+            if LEDGER == ROOT/"usage.jsonl" and (s["attempts"] < 5 or s["reserved_s"] < 450):
+                s["reasons"].append("missing_baseline_history")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+            s = dict(attempts=None, reserved_s=None, remaining_s=None, capacity=0,
+                     connected_s=None, estimated_thb=None, warnings=[], active=int(_BUSY),
+                     reasons=["invalid_ledger"])
+        if POLICY_ERROR:
+            s["reasons"].append(POLICY_ERROR)
+        if _HALTED:
+            s["reasons"].append("emergency_stop")
+        ready = not s["reasons"] and bool(_KEY) and _DISCOVERED
+        return dict(**s, model=MODEL, saved=bool(_KEY), discovered=_DISCOVERED,
+                    policy=asdict(POLICY), busy=_BUSY, stopped=bool(s["reasons"]),
+                    limit=POLICY.max_attempts, provider_quota=None, billing=None,
+                    armed=_ARMED[0] if ready and _ARMED and _ARMED[1]>CLOCK() else None)
+
+
+def emergency_stop():
+    global _HALTED, _ARMED
+    with _LOCK:
+        _ARMED = None
+        if not _HALTED:
+            _HALTED = True
+            if _TASK:
+                _TASK.cancel()
+            record(dict(kind="emergency", at=int(time.time())))
+        return status()
 
 
 def set_key(key):
@@ -141,8 +183,8 @@ def reason(code):
 
 async def discover():
     global _DISCOVERED, _ARMED
-    if not _KEY or _BUSY:
-        return {"error":"missing_key_or_busy"}
+    if not _KEY or _BUSY or status()["stopped"]:
+        return {"error":"missing_key_busy_or_blocked"}
     _DISCOVERED=False
     _ARMED=None
     key=_KEY
@@ -183,23 +225,27 @@ def supports_live(found):
 
 def arm(path):
     global _ARMED
-    s=status()
-    if path not in ("sip","direct") or not _DISCOVERED or not _KEY or s["busy"] or s["stopped"] or s["attempts"]>=CAP:
-        return {"error":"not_ready_or_limit"}
-    _ARMED=(path,CLOCK()+180)
-    return status()
+    with _LOCK:
+        s = status()
+        if (path not in ("sip","direct") or not _DISCOVERED or not _KEY
+                or s["busy"] or s["armed"] or s["stopped"]):
+            return {"error":"not_ready_or_limit"}
+        _ARMED = (path, CLOCK()+180)
+        return status()
 
 
 def reserve(path):
-    global _ARMED, _BUSY
-    s=status()
-    if s["armed"]!=path or _BUSY or not _KEY or not _DISCOVERED or s["stopped"] or s["attempts"]>=CAP:
-        raise PermissionError()
-    _ARMED=None
-    attempt=secrets.token_hex(6)
-    record(dict(kind="reserve",id=attempt,path=path,at=int(time.time()),max_s=TIMEOUT))
-    _BUSY=True
-    return attempt
+    global _ARMED, _BUSY, _ACTIVE_ID
+    with _LOCK:
+        s = status()
+        if path not in ("direct", "sip") or s["armed"] != path or _BUSY or s["stopped"]:
+            raise PermissionError()
+        _ARMED = None
+        attempt = secrets.token_hex(6)
+        record(dict(kind="reserve", id=attempt, path=path, at=int(time.time()), max_s=POLICY.session_s))
+        _ACTIVE_ID = attempt
+        _BUSY = True
+        return attempt
 
 
 async def race(*coroutines):
@@ -217,7 +263,9 @@ async def race(*coroutines):
 class GeminiSession:
     """One turn-taking WSS session, one reader and a bounded audio sender."""
     def __init__(self,path,voice,emit,run=None,profile='baseline'):
+        self.prior_cost=0
         self.profile=profile
+        self.requested_stop=False
         self.emit=emit
         self.voice=voice
         self.path=path
@@ -239,32 +287,38 @@ class GeminiSession:
     async def input(self,pcm,active):
         if len(pcm)%2 or len(pcm)>6400:
             raise ValueError("format")
+        window=None
+        if self.frames.full():
+            raise asyncio.QueueFull
         if active:
             windows=self.stats["input_windows"]
             now=self.elapsed()
             if not windows or now-windows[-1]["last_ms"]>300:
                 windows.append({"first_ms":now})
-            windows[-1]["last_ms"]=now
+            window=windows[-1]
+            window["last_ms"]=now
             self.stats["active_input_samples"]=self.stats.get("active_input_samples",0)+len(pcm)//2
             self.last_input=CLOCK()
             self.waiting=True
-        self.frames.put_nowait((pcm, self.elapsed(), active))
+        self.frames.put_nowait((pcm, self.elapsed(), window))
         self.stats["queue_peak_frames"]=max(self.stats.get("queue_peak_frames",0),self.frames.qsize())
 
     async def sender(self,ws):
         while True:
-            pcm,queued,active=await self.frames.get()
+            pcm,queued,window=await self.frames.get()
             self.stats["max_queue_wait_ms"]=max(self.stats.get("max_queue_wait_ms",0),round(self.elapsed()-queued,1))
             self.stats.setdefault("first_input_ms",self.elapsed())
             await asyncio.wait_for(ws.send(json.dumps({"realtimeInput":{"audio":{
                 "data":base64.b64encode(pcm).decode(),"mimeType":"audio/pcm;rate=16000"}}})),3)
             self.stats["sent_samples"]+=len(pcm)//2
             self.stats["last_input_sent_ms"]=self.elapsed()
-            if active:
-                self.stats["last_active_sent_ms"]=self.elapsed()
+            if window is not None:
+                window["last_sent_ms"]=self.elapsed()
+                self.stats["last_active_sent_ms"]=window["last_sent_ms"]
 
     async def receive(self,ws):
         async for msg in ws:
+            receipt = self.elapsed()
             event=json.loads(msg)
             if "error" in event:
                 self.stats["error"]=reason(event["error"].get("code"))
@@ -289,12 +343,18 @@ class GeminiSession:
                 self.usage_seen.add(signature)
                 row.update(turn_index=self.turn,at_ms=self.elapsed())
                 self.stats["usage"].append(row)
+                if POLICY.cost_ceiling_thb is not None:
+                    spent = governance.event_cost(self.stats["usage"])
+                    if spent is None or self.prior_cost + spent >= POLICY.cost_ceiling_thb:
+                        self.stats["error"]="cost_guard"
+                        await self.emit("flush", None)
+                        return
             sc=event.get("serverContent") or {}
             if not sc:
                 continue
             turns=self.stats["turns"]
             if len(turns)==self.turn:
-                turns.append({"first_event_ms":self.elapsed()})
+                turns.append({"generation":self.turn, "first_event_ms":receipt})
             turn=turns[-1]
             if sc.get("interrupted"):
                 start=CLOCK()
@@ -302,7 +362,7 @@ class GeminiSession:
                 self.draining=True
                 await self.emit("flush",None)
                 self.stats["interruptions"].append({"detected_ms":detected,"at_ms":self.elapsed(),
-                    "flush_dispatch_ms":round((CLOCK()-start)*1000,2)})
+                    "generation":self.turn,"flush_dispatch_ms":round((CLOCK()-start)*1000,2)})
                 turn["interrupted"]=True
                 self.waiting=True
             # BidiGenerateContent ends an interrupted generation with turnComplete.
@@ -313,12 +373,19 @@ class GeminiSession:
                     continue
                 if blob.get("mimeType","").replace(" ","").lower() not in ("audio/pcm;rate=24000","audio/pcm"):
                     raise ValueError("format")
+                decode_start=CLOCK()
                 audio=base64.b64decode(blob["data"],validate=True)
                 if not audio or len(audio)%2 or len(audio)>480000:
                     raise ValueError("format")
                 if self.draining:
                     self.stats["discarded_samples"]+=len(audio)//2
                     continue
+                if "first_pcm_ms" not in turn:
+                    turn.update(first_audio_received_ms=receipt,
+                                decode_ms=round(1000*(CLOCK()-decode_start),3),
+                                last_active_sent_ms=self.stats.get("last_active_sent_ms"),
+                                last_input_ms=self.stats["input_windows"][-1]["last_ms"]
+                                if self.stats["input_windows"] else None)
                 self.stats.setdefault("first_generated_ms",self.elapsed())
                 turn.setdefault("first_pcm_ms",self.elapsed())
                 turn["last_pcm_ms"]=self.elapsed()
@@ -347,12 +414,14 @@ class GeminiSession:
         self.stats["error"]="provider_closed"
 
     async def run(self):
-        global _BUSY
+        global _BUSY, _ACTIVE_ID, _TASK
         payload=setup(self.voice,self.profile)
+        self.prior_cost=status()["estimated_thb"] if POLICY.cost_ceiling_thb is not None else None
         self.stats["id"]=reserve(self.path)
+        _TASK=asyncio.current_task()
         self.started=CLOCK()
         try:
-            async with asyncio.timeout(TIMEOUT-3), websockets.connect(
+            async with asyncio.timeout(POLICY.session_s-3), websockets.connect(
                 "wss://"+HOST+"/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
                 additional_headers={"x-goog-api-key":_KEY},open_timeout=10,close_timeout=1,
                 proxy=None,max_queue=8,max_size=2**20,compression=None) as ws:
@@ -368,6 +437,10 @@ class GeminiSession:
                 await ws.send(json.dumps({"realtimeInput":{"text":"เริ่มด้วยคำทักทายที่กำหนดเพียงครั้งเดียว"}}))
                 await race(self.sender(ws),self.receive(ws))
         except asyncio.CancelledError:
+            if _HALTED:
+                self.stats["error"]="emergency_stop"
+            if _HALTED or (not self.requested_stop and not self.stats["error"]):
+                self.stats["outcome"]="cancelled"
             raise
         except TimeoutError:
             self.stats["error"]="timeout"
@@ -381,7 +454,7 @@ class GeminiSession:
             self.stats["error"]="transport_failure"
         finally:
             self.stats["pending_input_frames"]=self.frames.qsize()
-            if not self.stats["generated_samples"] and not self.stats["error"]:
+            if not self.stats["generated_samples"] and not self.stats["error"] and "outcome" not in self.stats:
                 self.stats["error"]="empty_audio"
             self.stats["connected_s"]=round(CLOCK()-self.connected,3) if self.connected else 0
             self.stats["duration_s"]=round(CLOCK()-self.started,3)
@@ -389,7 +462,16 @@ class GeminiSession:
             self.stats["input_queue_capacity"]=self.frames.maxsize
             self.stats["active_input_s"]=round(self.stats.get("active_input_samples",0)/16000,3)
             self.stats["input_audio_s"]=round(self.stats["sent_samples"]/16000,3)
-            try:
-                record(self.stats)
-            finally:
-                _BUSY=False
+            self.stats.setdefault("outcome", "failed" if self.stats["error"] else "success")
+            cancelled = {t["generation"] for t in self.stats["turns"] if t.get("interrupted")}
+            self.stats["cancelled_turns"] = sorted(cancelled)
+            self.stats["interrupted_turn_dispatched_samples"] = sum(
+                t.get("samples", 0) for t in self.stats["turns"] if t.get("interrupted"))
+            self.stats["estimated_thb"] = (governance.event_cost(self.stats["usage"])
+                                           if self.stats["outcome"]=="success" else None)
+            with _LOCK:
+                try:
+                    record(self.stats)
+                finally:
+                    _ACTIVE_ID = _TASK = None
+                    _BUSY = False

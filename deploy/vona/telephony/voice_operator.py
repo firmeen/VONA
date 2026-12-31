@@ -116,6 +116,10 @@ def main(action):
     if session["user"]["organization_id"] != route["org"]:
         sys.exit("Organization mismatch")
     headers["Authorization"] = "Bearer "+session["token"]
+    if action in ("test-live","test-kore","arm-direct","arm-sip","listen","discover"):
+        state=api("voice-lab/command/status",{})
+        if not state.get("policy",{}).get("live") or state["stopped"]:
+            sys.exit("Requires enabled 3B.4 policy and remaining capacity.")
     if action in ("test-policy","test-direct","test-live","test-kore"):
         import asyncio
         from voice_checks import check_policy, direct
@@ -127,7 +131,6 @@ def main(action):
         prepare()
     elif action in ("open","listen"):
         if action=="listen":
-            state=api("voice-lab/command/status",{})
             if not state.get("saved") or not state.get("discovered"):
                 sys.exit("Open the lab first, save a Free Tier key and run discover.")
             if state["busy"] or state["armed"] or state["stopped"] or state["attempts"]>=state["limit"]:
@@ -140,7 +143,7 @@ def main(action):
         if not webbrowser.open("http://localhost:8000/voice-lab#"+launch["ticket"]):
             sys.exit("Cannot open default browser")
         print("Voice Lab opened. Link is single-use.")
-    elif action in ("status","discover","arm-sip","arm-direct","forget","report"):
+    elif action in ("status","emergency-stop","discover","arm-sip","arm-direct","forget","report"):
         response=api("voice-lab/command/"+action,{})
         print(json.dumps(response,indent=2))
         if "error" in response:

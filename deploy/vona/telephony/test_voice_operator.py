@@ -15,6 +15,17 @@ with patch.object(Path, "read_text", return_value=json.dumps(
 
 
 class OperatorTests(unittest.TestCase):
+    def test_evaluation(self):
+        import evaluation
+        self.assertEqual(evaluation.order(0), ("baseline","rhythm"))
+        self.assertEqual(evaluation.order(1), ("rhythm","baseline"))
+        self.assertEqual(evaluation.order(2), evaluation.order(0))
+        self.assertIsNone(evaluation.score([5]*7,[True,False,True,True]))
+        self.assertIsNone(evaluation.score([5]*6,[True]*4))
+        self.assertIsNone(evaluation.score([6]*7,[True]*4))
+        self.assertEqual(evaluation.score([1,2,3,4,5,4,3],[True]*4),2.65)
+        self.assertEqual(evaluation.validate_cases(),173)
+
     def test_pricing(self):
         u = Counter(promptTokenCount=100, responseTokenCount=40, in_text=50,
                     in_audio=50, out_audio=40, thoughtsTokenCount=10, totalTokenCount=150)
@@ -44,7 +55,7 @@ class OperatorTests(unittest.TestCase):
         self.assertTrue(answer_indicators("change", "ห้าพันสี่ร้อย")["expected_phrase"])
 
     def test_listen(self):
-        state = dict(saved=True, discovered=True, busy=False, stopped=False,
+        state = dict(policy={"live":True},saved=True, discovered=True, busy=False, stopped=False,
                      limit=5, attempts=4, armed=None)
         def fake_api(path, data):
             return {"login": dict(user=dict(organization_id=3), token=""),
@@ -58,6 +69,10 @@ class OperatorTests(unittest.TestCase):
                                 ("saved", False), ("discovered", False), ("stopped", True)]:
                 with patch.dict(state, {flag: value}), self.assertRaises(SystemExit):
                     op.main("listen")
+            with patch.dict(state, {"policy": {}}):
+                for action in ("listen","discover","arm-sip","test-live"):
+                    with self.assertRaises(SystemExit):
+                        op.main(action)
             self.assertEqual(launch.call_count, 1)
 
 
